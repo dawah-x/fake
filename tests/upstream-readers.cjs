@@ -1,0 +1,14 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const ctx={window:{}};vm.createContext(ctx);
+for(const file of ['scripture-surahs.js','scripture-hadith-index.js','islamic-books-catalog.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx);
+assert.equal(ctx.window.SURAHS.length,114);
+assert.equal(Object.keys(ctx.window.HADITH_DATA).length,28);
+assert.equal(ctx.window.ISLAMIC_BOOKS.length,10);
+assert.equal(ctx.window.ISLAMIC_BOOKS.reduce((sum,book)=>sum+book.items.length,0),102);
+const reader=fs.readFileSync('scripture-app.js','utf8'),search=fs.readFileSync('unified-search.js','utf8');
+const pin='7902a31b4ffc63c3f60328bbd4f050be06f16dcf';
+assert(reader.includes(pin)&&search.includes(pin));
+assert(reader.includes("loadPinnedScript(tag, 'scripture-tafsir-"));
+for(const file of ['quran.html','hadith.html','islamic-books.html','search-all.html'])assert(fs.existsSync(file));
+console.log('upstream readers: 114 surahs, 28 hadith collections, 10 book collections and pinned source pass');

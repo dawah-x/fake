@@ -14,7 +14,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
  const shell=await caches.open('dawahx-shell-'+version);await shell.put('app.js',response('old'));await shell.put('read.html',response('read shell'));await shell.put('index.html',response('home shell'));
  async function run(url,extra={}){let result;const waits=[];listeners.fetch({request:{url:new URL(url,base).href,method:'GET',mode:'same-origin',headers:new Headers(),...extra},respondWith:p=>{result=p},waitUntil:p=>waits.push(p)});if(!result)return null;const out=await result;await Promise.all(waits);return out}
  assert.equal(await (await run('app.js')).text(),'new');
- assert.equal(await (await run('texts/000.json.gz')).text(),'new');online=false;
+ assert.equal(await (await run('texts/000.json.gz')).text(),'new');
+ const pinned='https://raw.githubusercontent.com/Ebrahim-ead/DAWAH-X/7902a31b4ffc63c3f60328bbd4f050be06f16dcf/scripture-hadith-bukhari-1.json.gz';
+ assert.equal(await (await run(pinned)).text(),'new');online=false;
+ assert.equal(await (await run(pinned)).text(),'new','previously fetched pinned source is available offline');
  assert.equal(await (await run('texts/000.json.gz')).text(),'new','compressed articles must be available offline after reading');assert.equal(await (await run('app.js')).text(),'new','offline must prefer the latest runtime version to the older shell');
  assert.equal(await (await run('read.html?k=abc',{mode:'navigate'})).text(),'read shell');assert.equal(await (await run('./',{mode:'navigate'})).text(),'home shell');
  const noCache=await run('missing.html',{mode:'navigate'});assert.equal(noCache.status,503);
