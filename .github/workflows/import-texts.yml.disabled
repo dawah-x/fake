@@ -1,0 +1,45 @@
+name: Import library texts
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['tools/import-request.json']
+permissions:
+  contents: write
+concurrency:
+  group: import-texts-b
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # শাখার সর্বশেষ অবস্থা (আগের রানের ফলসহ)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-save --prefix /tmp/imp cheerio@1.0.0
+      - run: NODE_PATH=/tmp/imp/node_modules node tools/import-texts.cjs
+      # সার্চ-সূচি (search/), "আরও পড়ুন" তালিকা (rel/) ও শেয়ার-পাতা (s/) — লেখা বদলালে এগুলোও নতুন করে তৈরি হয়
+      - name: Build search index, related lists and share pages
+        run: node --max-old-space-size=4096 tools/build-site-data.cjs
+      - name: Refresh series, topics and sitemaps
+        run: |
+          node tools/build-series.cjs
+          node tools/build-topics.cjs
+          node tools/build-discovery.cjs
+          node tools/build-faq.cjs
+          node tools/build-sitemaps.cjs
+      - name: Refresh site totals (stats.json)
+        run: node tools/build-stats.cjs
+      - name: Commit results
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- source-data.json source-index.json 'source-??-*.json' recent-data.json sources.html recent.html faq.html texts search rel s stats.json series.json series.html 'series-*.html' 'topic-*.html' topics.html index.html 'sitemap-*.xml' sitemap.xml robots.txt
+          git diff --cached --quiet || git commit -q -m "Import library texts (automated)"
+          git pull -q --rebase -X theirs origin "${GITHUB_REF_NAME}" || { git rebase --abort; git pull -q --rebase -X theirs origin "${GITHUB_REF_NAME}"; }
+          git push -q origin "HEAD:${GITHUB_REF_NAME}"

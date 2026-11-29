@@ -1,0 +1,62 @@
+name: Site check
+# প্রতিটি push ও pull request-এ সাইটের ভেতরের ভাঙা লিংক, sw.js-এর প্রি-ক্যাশ, সাইটম্যাপ,
+# ক্যাটালগের সংখ্যা, feed.xml ইত্যাদি যাচাই করে — সমস্যা থাকলে রান ফেল করে।
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Expand article data for Node tools
+        run: node tools/manage-texts.cjs expand
+      - name: Validate the site
+        run: |
+          node tools/check-site.cjs
+          node tools/run-tests.cjs
+          TZ=Pacific/Honolulu node tests/prayer-times.cjs
+          TZ=Pacific/Kiritimati node tests/prayer-times.cjs
+  guidance-contrast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Expand article data for Node tools
+        run: node tools/manage-texts.cjs expand
+      - name: Install browser test dependencies
+        run: npm install --prefix "$RUNNER_TEMP/guidance-browser" playwright-core@1.56.1 pngjs@7.0.0
+      - name: Check daily reading contrast in Chromium
+        run: NODE_PATH="$RUNNER_TEMP/guidance-browser/node_modules" node tools/check-guidance-browser.cjs
+  responsive-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Expand article data for Node tools
+        run: node tools/manage-texts.cjs expand
+      - name: Install browser test dependencies
+        run: npm install --prefix "$RUNNER_TEMP/responsive-browser" playwright-core@1.56.1
+      - name: Check responsive interactions in Chromium
+        run: NODE_PATH="$RUNNER_TEMP/responsive-browser/node_modules" TEST_ARTIFACT_DIR="$RUNNER_TEMP/responsive-results" node tools/check-responsive-browser.cjs
+      - name: Upload failure screenshot
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: responsive-browser-failure
+          path: ${{ runner.temp }}/responsive-results/
+          if-no-files-found: ignore
+          retention-days: 7

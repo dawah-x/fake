@@ -1,0 +1,20 @@
+.ideavo/project
+*.log
+
+# Local dependencies, browser-test output and private environment overrides
+node_modules/
+playwright-report/
+test-results/
+.env.local
+.env.*.local
+
+# Regenerated diagnostic reports; CI keeps these as temporary artifacts.
+/tools/backfill-report.txt
+/tools/probe-report.txt
+/tools/ik-report.txt
+/tools/ik-probe-report.txt
+
+# Working copies expanded from the compressed article corpus; keep gzip shards tracked.
+/texts/[0-9a-f][0-9a-f][0-9a-f].json
+# Generated per-article share pages exceed the checkout file limit.
+/s/
