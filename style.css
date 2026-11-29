@@ -71,11 +71,19 @@ section{padding:56px 0}
 .about p{color:var(--text);opacity:.9}
 .verse{display:flex;gap:12px;align-items:center;margin-top:16px;border:1px solid var(--gold);border-radius:10px;padding:10px 16px;color:var(--gold2);font-weight:500}
 .verse .i{font-size:28px;color:var(--gold)}
+/* Homepage link to DAWAH X AI */
+.home-ai-link{display:flex;justify-content:center;padding:10px 20px 34px}
+.home-ai-link a{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:10px 24px;border:1px solid #d3b76b;border-radius:999px;background:#123f36;color:#fff;font-size:16px;font-weight:700;text-decoration:none;box-shadow:0 8px 24px rgba(0,29,23,.25);transition:background .2s,transform .2s}
+.home-ai-link a:hover{background:#1b5549;transform:translateY(-2px)}
+.home-ai-link a:focus-visible{outline:3px solid var(--gold2);outline-offset:4px}
+@media(prefers-reduced-motion:reduce){.home-ai-link a{transition:none}}
 /* footer */
 footer{border-top:1px solid var(--line);padding:30px 0 20px;font-size:14px}
-.fg{display:grid;grid-template-columns:1.1fr 1fr 1fr 1.3fr;gap:28px;align-items:start}
+.fg{display:grid;grid-template-columns:1.1fr 2fr 1fr 1.3fr;gap:28px;align-items:start}
 .fg h2{font-size:16px;margin-bottom:10px}
 .fg ul{list-style:none;padding:0}
+.fg ul.qlinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;row-gap:0}
+.fg ul.qlinks li{min-width:0;overflow-wrap:anywhere}
 .fg li a{color:var(--muted)}.fg li a:hover{color:var(--gold)}
 .fg li::before{content:"›";color:var(--gold);margin-right:8px}
 .fg .word{height:64px;width:auto}
@@ -480,7 +488,7 @@ body.video-modal-open{overflow:hidden}
 @media(max-width:820px){.discover-grid{grid-template-columns:1fr}.discover-card{min-height:0;padding:16px}.home-discover{padding-bottom:38px}}
 @media(max-width:420px){.discover-card{grid-template-columns:40px minmax(0,1fr) 16px;gap:10px;padding:14px}.discover-icon{width:39px;height:39px;border-radius:12px}.discover-copy b{font-size:15px}.discover-copy>span{font-size:10px}}
 /* Each navigation choice is a standalone HTML route. */
-body[data-page="home"] section:not(#home),body[data-page="about"] section:not(#about),body[data-page="services"] section:not(#services),body[data-page="qa"] section:not(#qa),body[data-page="fatwa"] section:not(#fatwa),body[data-page="videos"] section:not(#videos),body[data-page="ask"] section:not(#ask),body[data-page="contact"] section:not(#contact){display:none!important}
+body[data-page="home"] section:not(#home):not(.home-scripture),body[data-page="about"] section:not(#about),body[data-page="services"] section:not(#services),body[data-page="qa"] section:not(#qa),body[data-page="fatwa"] section:not(#fatwa),body[data-page="videos"] section:not(#videos),body[data-page="ask"] section:not(#ask),body[data-page="contact"] section:not(#contact){display:none!important}
 
 /* ===== Smoothness pass: keep the look, drop work the browser repeats every frame ===== */
 /* Animating a full-page background repaints the whole viewport every frame */
@@ -525,12 +533,8 @@ a,button,input,select,textarea,.chip,.qcard{touch-action:manipulation;-webkit-ta
 /* Footer quick links: comfortable tap height */
 .fg li a{display:inline-block;padding:1px 0}
 @media(max-width:700px){.fg li a{padding:5px 0}}
-/* Footer quick links on phones: two columns — eleven stacked rows ran taller than the rest of the footer.
-   Row-major (grid) so the short and long labels pair up instead of piling into one column.
-   Below 360px each column is ~130px, so the label drops to 14px there. */
-@media(max-width:560px){.fg ul.qlinks{display:grid;grid-template-columns:1fr 1fr;column-gap:14px;row-gap:0}
- .fg ul.qlinks li{min-width:0}
- .fg ul.qlinks li a{font-size:15px}}
+/* Keep quick-link labels comfortable in the two-column layout on small screens. */
+@media(max-width:560px){.fg ul.qlinks li a{font-size:15px}}
 @media(max-width:360px){.fg ul.qlinks li a{font-size:14px}}
 /* Hero buttons: keep each label on one line on wide screens (the longest label was wrapping) */
 @media(min-width:561px){.hero .btns>.btn{flex:1 1 auto}.hero .btns>.btn .tx b{white-space:nowrap}}
@@ -718,7 +722,6 @@ a,button,input,select,textarea,.chip,.qcard{touch-action:manipulation;-webkit-ta
    হিসাব: পর্দা − ৪০ (দুই পাশ) − ১৮০ (লোগো) − ৩২ (ফাঁক) − ডানের বোতাম = মেনুর জায়গা। নতুন লিংক যোগ করলে ৯০১, ১০৬০ ও ১১৮০px-এ মেপে দেখুন। */
 .menu a,.fbp span{white-space:nowrap}
 @media(min-width:1100px){#menu{flex:0 1 730px;justify-content:space-between;gap:4px}#menu a{padding:7px}}
-@media(min-width:1100px) and (max-width:1279px){.fbp span{display:none}}
 
 
 
@@ -918,7 +921,6 @@ body.dxp-open{overflow:hidden}
    ছোট পর্দার মতোই ফেসবুক বোতামের লেখা লুকিয়ে ঠিক রাখা হয় (হিজরি তারিখ ও সার্চ বোতামও তখন অটুট থাকে) */
 @media(min-width:1180px) and (max-width:1560px){.fbp span{display:none}}
 @media(min-width:1180px) and (max-width:1279px){#menu a{padding:7px 4px}}
-@media(min-width:1100px) and (max-width:1179px){#menu a{font-size:14px;padding:7px 4px}}
 
 /* ===== কাগজে পড়া: read.html-এ উষ্ণ কাগজের পৃষ্ঠা (বাকি সাইট আগের মতোই) =====
    চোখের আরামের জন্য লেখার অংশ হালকা হয়; হেডার-ফুটার অন্ধকারই থাকে, তাই ব্র্যান্ড অটুট */
@@ -1369,7 +1371,7 @@ body[data-page="fatwa"] .library-note:not(.catalog-status){margin-top:7px!import
 .prayer-header p{color:var(--muted);font-size:14px}
 .prayer-source{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:1px solid rgba(246,196,83,.24);border-radius:11px;background:rgba(246,196,83,.055);color:var(--gold2);font-weight:700;font-size:12px;line-height:1.4;text-decoration:none;transition:background-color .2s ease,border-color .2s ease,transform .2s ease}
 .prayer-source:hover{background:rgba(246,196,83,.13);border-color:rgba(246,196,83,.45);transform:translateY(-1px)}
-.prayer-source:focus-visible,.prayer-reference summary:focus-visible{outline:2px solid var(--gold2);outline-offset:4px;border-radius:3px}
+.prayer-source:focus-visible{outline:2px solid var(--gold2);outline-offset:4px;border-radius:3px}
 .prayer-intro{margin:15px 0 8px;color:var(--muted);font-size:13px}
 .prayer-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .prayer-card{position:relative;display:flex;flex-direction:column;min-width:0;min-height:112px;padding:10px 12px;border:1px solid rgba(166,194,190,.14);border-radius:14px;background:linear-gradient(155deg,rgba(255,255,255,.055),rgba(255,255,255,.018));box-shadow:inset 0 1px rgba(255,255,255,.035);transition:background-color .22s ease,border-color .22s ease,box-shadow .22s ease}
@@ -1387,11 +1389,8 @@ body[data-page="fatwa"] .library-note:not(.catalog-status){margin-top:7px!import
 .prayer-next{display:flex;align-items:center;gap:9px;margin-top:12px;color:var(--gold2);font-size:14px;font-weight:700}
 .prayer-next::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--gold2);box-shadow:0 0 0 4px rgba(246,196,83,.10)}
 .prayer-disclaimer{margin-top:13px;padding:10px 12px;border:1px solid rgba(166,194,190,.11);border-radius:13px;background:rgba(0,0,0,.12)}
-.prayer-method,.prayer-note,.prayer-reference p{color:var(--muted);font-size:12px;line-height:1.7}
+.prayer-method,.prayer-note{color:var(--muted);font-size:12px;line-height:1.7}
 .prayer-disclaimer .prayer-note{margin-top:5px}
-.prayer-reference{margin-top:11px;padding-top:10px;border-top:1px solid rgba(173,193,215,.14)}
-.prayer-reference summary{width:fit-content;color:var(--gold2);font-size:13px;font-weight:700;cursor:pointer}.prayer-reference p{margin-top:8px}
-.prayer-widget{width:min(100%,280px);margin-top:12px}.prayer-widget iframe{display:block;width:100%;height:358px;border:0;border-radius:12px;background:#fff}
 html[data-theme="light"] .prayer-panel{background:radial-gradient(ellipse at 100% 0,rgba(26,132,106,.07),transparent 40%),#fffdf8;border-color:rgba(162,112,10,.2);box-shadow:0 6px 24px rgba(23,36,44,.07)}
 html[data-theme="light"] .prayer-card{background:linear-gradient(145deg,#f5f3ec,#eeece4);border-color:rgba(23,36,44,.09);box-shadow:inset 0 1px rgba(255,255,255,.8)}
 html[data-theme="light"] .prayer-card h3{color:#596b68}
@@ -1448,7 +1447,38 @@ html[data-theme="light"] .prayer-disclaimer{background:rgba(23,36,44,.025);borde
 @media(max-width:600px){.subscribe-btn{white-space:nowrap;font-size:12px;padding:10px 12px;gap:5px}.channel-left{min-width:0}}
 
 /* প্রশ্ন পৃষ্ঠায় কেবল সাইটের মূল লেখাভিত্তিক খোঁজ */
-.source-answer-box{margin-bottom:24px}.source-answer-box h2{margin:0 0 8px;font-size:1.3rem}.source-answer-box>p{color:var(--muted);margin:0;line-height:1.7}
-.source-answer-box textarea{min-height:90px}.source-answer-box .askbtn{min-height:48px}.source-answer-box [role=status]{margin-top:14px;color:var(--text)}
-.source-answer-box h3{font-size:1.05rem;margin:18px 0 8px}.source-answer-meta{color:var(--muted);font-size:.9rem}.source-answer-body{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0}
-.source-answer-links{padding-inline-start:22px}.source-answer-links li{margin:10px 0}.source-answer-links small{display:block;color:var(--muted)}
+
+/* Dedicated Quran and Hadith readers on the home page. */
+.home-scripture{padding:clamp(30px,5vw,62px) 0}.home-scripture-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}.scripture-card{display:flex;align-items:center;gap:15px;min-height:104px;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);text-decoration:none;transition:border-color .2s,transform .2s}.scripture-card:hover{border-color:var(--gold);transform:translateY(-2px)}.scripture-card:focus-visible{outline:2px solid var(--gold);outline-offset:3px}.scripture-card>span:nth-child(2){flex:1;min-width:0}.scripture-card strong,.scripture-card small{display:block}.scripture-card strong{font-size:19px;color:var(--gold2)}.scripture-card small{font-size:13px;margin-top:4px;color:var(--muted)}.scripture-card-icon{display:grid;place-items:center;width:50px;height:50px;flex:0 0 50px;border-radius:14px;color:var(--gold2);background:rgba(212,175,55,.12);font-size:25px}@media(max-width:560px){.home-scripture-grid{grid-template-columns:1fr}.scripture-card{min-height:92px}}
+
+/* Keep the ten main sections visible on desktop without horizontal overflow. */
+@media(min-width:1100px){
+ header.top .bar{max-width:1500px;width:100%;gap:8px;padding-inline:16px}
+ #menu{flex:1 1 auto;min-width:0;max-width:1100px;gap:7px;justify-content:space-evenly}
+ #menu a{font-size:17px;padding:7px 5px;flex-shrink:0}
+ .bar .word{height:clamp(34px,3.4vw,46px)}
+}
+
+/* Resume the last explicitly opened Quran ayah, stored only in this browser. */
+.scripture-resume{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;margin:14px auto 0;padding:10px 18px;width:fit-content;max-width:100%;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--gold2);font-weight:600;text-align:center;transition:border-color .2s,background .2s}
+.scripture-resume[hidden]{display:none}
+.scripture-resume:hover,.scripture-resume:focus-visible{border-color:var(--gold);background:rgba(246,196,83,.08)}
+.scripture-resume:focus-visible{outline:2px solid var(--gold2);outline-offset:3px}
+/* Bengali headings use the site's bundled font; icons do not depend on glyph availability. */
+.guidance-heading>span{font-family:"Hind Siliguri",system-ui,sans-serif;letter-spacing:.04em}
+.scripture-card-icon .i{width:25px;height:25px}
+/* Long Bengali section names may wrap within their own desktop menu item. */
+@media(min-width:1100px){#menu a[href="questions.html"],#menu a[href="fatwa.html"]{white-space:normal;max-width:110px;line-height:1.2;text-align:center;overflow-wrap:anywhere}}
+@media(min-width:1100px) and (max-width:1559px){.fbp span{display:none} #menu a{font-size:15px;padding-inline:5px} .bar .word{height:32px}}
+/* Tightest desktop widths need a slightly more compact row without squeezing words together. */
+@media(min-width:1100px) and (max-width:1199px){#menu{gap:6px}#menu a{font-size:14px;padding-inline:2px}}
+
+/* New book catalogue joins the shared navigation and home reading cards. */
+@media(min-width:1100px){#menu a[href="islamic-books.html"]{white-space:normal;max-width:80px;line-height:1.2;text-align:center}}
+@media(min-width:1100px) and (max-width:1199px){#menu{gap:6px}#menu a{padding-inline:0}#menu a[href="questions.html"],#menu a[href="fatwa.html"]{max-width:84px}}
+@media(min-width:800px){.home-scripture-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:1200px) and (max-width:1559px){#menu a{padding-inline:0}}
+@media(min-width:1560px){#menu a{padding-inline:0}}
+
+/* Unified site search entry */
+.home-unified-link{margin:12px 0 20px}.home-unified-link a{display:inline-flex;align-items:center;min-height:44px;border:1px solid var(--line);border-radius:9px;padding:8px 14px;color:var(--gold2);font-weight:700}.home-unified-link a:hover{border-color:var(--gold)}

@@ -1,0 +1,5 @@
+/* Saheeh International, Noor International Center, QuranEnc english_saheeh v1.1.2; see scripture-credits.md. */
+window.EN_SURAHS = window.EN_SURAHS || {};
+window.EN_NOTES = window.EN_NOTES || {};
+window.EN_SURAHS[95] = ["(1) By the fig and the olive[1947]","(2) And [by] Mount Sinai","(3) And [by] this secure city [i.e., Makkah],","(4) We have certainly created man in the best of stature;[1948]","(5) Then We return him to the lowest of the low,[1949]","(6) Except for those who believe and do righteous deeds, for they will have a reward uninterrupted.","(7) So what yet causes you to deny the Recompense?[1950]","(8) Is not Allāh the most just of judges?"];
+window.EN_NOTES[95] = ["[1947]- Referring to the places known for their production, i.e., Damascus and Jerusalem, respectively. It could also refer to the fig and olive trees or to the fruits themselves.","","","[1948]- i.e., upright, symmetrical, and balanced in form and nature.","[1949]- This can refer to the depths of Hell, to decrepit old age or to immorality.","","[1950]- More literally, \"What makes you lie concerning it?\"",""];

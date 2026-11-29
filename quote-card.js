@@ -17,7 +17,7 @@
   if(!value||size<30){blob=null;message.textContent=value?'উদ্ধৃতিটি ছোট করুন, যাতে কার্ডে পুরোটা দেখা যায়।':'উদ্ধৃতি লিখুন।';return}
   ctx.fillStyle='#f4f5f4';ctx.font=`600 ${size}px "Hind Siliguri", sans-serif`;let y=250;for(const line of lines){ctx.fillText(line,105,y);y+=size*1.45}
   ctx.strokeStyle='#bd9b50';ctx.beginPath();ctx.moveTo(105,865);ctx.lineTo(975,865);ctx.stroke();ctx.fillStyle='#d5dddf';ctx.font='400 28px "Hind Siliguri", sans-serif';
-  let title=(document.getElementById('read-title')?.textContent||'মূল লেখা').trim();while(ctx.measureText(title).width>870&&title.length>1)title=title.slice(0,-2);ctx.fillText('সূত্র: '+title,105,915,870);ctx.fillText('dawah-x.github.io/fake/read.html?k='+key',105,970,870);
+  let title=(document.getElementById('read-title')?.textContent||'মূল লেখা').trim();while(ctx.measureText(title).width>870&&title.length>1)title=title.slice(0,-2);ctx.fillText('সূত্র: '+title,105,915,870);ctx.fillText('dawah-x.github.io/fake/read.html?k='+key,105,970,870);
   message.textContent='';canvas.toBlob(b=>{if(turn===seq)blob=b},'image/png');
  }
  text.addEventListener('input',draw);
