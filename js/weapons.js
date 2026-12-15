@@ -133,7 +133,7 @@ export class Weapons {
       vx: d.x * 850, vy: d.y * 850, vz: d.z * 850,
       life: 1.6, dmg: 3, fp: false, col: [1, 0.3, 0.15],
     });
-    if (ctx.audio) ctx.audio.gun(true);
+    if (ctx.audio) ctx.audio.gun(true, e.pos.x, e.pos.y, e.pos.z);
   }
 
   /* ---------- missiles ---------- */
@@ -172,7 +172,7 @@ export class Weapons {
     const o = tmpV.copy(e.pos).addScaledVector(e.fwd, 1).addScaledVector(e.right, 3.5 * (e.mslSide = -(e.mslSide || 1)));
     const d = tmpV2.copy(e.fwd);
     this.spawnMissile(false, o, d, 140 + e.speed * 0.6, 'player');
-    if (ctx.audio && ctx.camera.position.distanceTo(e.pos) < 6000) ctx.audio.missile(true);
+    if (ctx.audio && ctx.camera.position.distanceTo(e.pos) < 6000) ctx.audio.missile(true, e.pos.x, e.pos.y, e.pos.z);
   }
 
   deployFlares() {

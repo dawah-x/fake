@@ -83,6 +83,8 @@ export class EnemyManager {
 
       group.position.copy(fm.pos);
       group.quaternion.copy(fm.quat);
+      e.speed = fm.speed;
+      e.gLoad = 1;
       this.scene.add(group);
       this.enemies.push(e);
     }
@@ -269,7 +271,7 @@ export class EnemyManager {
         if (engageGun && aimDotNow > 0.995 && dist < 1500 && e.fireTimer <= 0 && !groundLow) {
           e.fireTimer = (0.05 + Math.random() * 0.05) * (1.45 - e.skill);
           if (ctx.weapons) ctx.weapons.enemyBullet(e, p);
-          if (ctx.audio) ctx.audio.fireGun();
+          if (ctx.audio) ctx.audio.gun(true, e.pos.x, e.pos.y, e.pos.z);
         }
 
         /* --- missiles (only after a solid lock so RWR warns first) --- */

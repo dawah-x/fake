@@ -25,6 +25,15 @@ canvas#hud { pointer-events: none; z-index: 5; }
   transition: opacity 0.12s ease-out;
 }
 
+/* G-load grey-out: edges darken & redden as G builds (driven by HUD each frame) */
+#g-vignette {
+  position: fixed; inset: 0; z-index: 4; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center,
+    rgba(0, 0, 0, 0) 38%,
+    rgba(24, 2, 2, 0.42) 72%,
+    rgba(4, 0, 0, 0.9) 100%);
+}
+
 /* ---------- screens ---------- */
 .screen {
   position: fixed; inset: 0; z-index: 10;

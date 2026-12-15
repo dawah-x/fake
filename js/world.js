@@ -44,11 +44,29 @@ export function terrainHeight(x, z) {
   // play-zone bias: keep the combat arena mostly land with hills & lakes
   const dc = Math.sqrt(x * x + z * z);
   if (dc < 9000) h += Math.pow(1 - dc / 9000, 1.5) * 420;
-  return h;
+  return airbaseFlatten(x, z, h);
 }
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* ---------------- airbase plateau (single source of truth for physics too) ---------------- */
+export const AIRBASE = { x: 2750, z: 1750, elev: 360, len: 1500, wid: 74 };
+
+function airbaseFlatten(x, z, h) {
+  const dx = Math.abs(x - AIRBASE.x) - (AIRBASE.len / 2 + 40);
+  const dz = Math.abs(z - AIRBASE.z) - (AIRBASE.wid / 2 + 40);
+  const outside = Math.max(dx, dz);
+  if (outside >= 300) return h;
+  const t = outside <= 0 ? 1 : 1 - outside / 300;
+  const s = t * t * (3 - 2 * t);
+  return h + (AIRBASE.elev - h) * s;
+}
+function nearAirbase(x, z, margin) {
+  const dx = Math.abs(x - AIRBASE.x) - AIRBASE.len / 2;
+  const dz = Math.abs(z - AIRBASE.z) - AIRBASE.wid / 2;
+  return Math.max(dx, dz) < margin;
+}
 
 function terrainColor(h, ny, x, z, out) {
   const jitter = fbm(x * 0.004 + 7, z * 0.004 - 3, 2);
@@ -71,6 +89,16 @@ function terrainColor(h, ny, x, z, out) {
   if (slope > 0.18 && h > 10) {
     const t = clamp((slope - 0.18) * 2.6, 0, 1) * 0.85;
     r = lerp(r, 0.40, t); g = lerp(g, 0.37, t); b = lerp(b, 0.34, t);
+  }
+  // airbase: tarmac under runway, mown grass around the field
+  const adx = Math.abs(x - AIRBASE.x), adz = Math.abs(z - AIRBASE.z);
+  if (adx < AIRBASE.len / 2 + 200 && adz < AIRBASE.wid / 2 + 200) {
+    if (adx < AIRBASE.len / 2 + 6 && adz < AIRBASE.wid / 2 + 4) {
+      r = 0.175; g = 0.185; b = 0.195;
+    } else {
+      const t = clamp(1 - Math.max(adx - AIRBASE.len / 2, adz - AIRBASE.wid / 2) / 200, 0, 1);
+      r = lerp(r, 0.27, t * 0.75); g = lerp(g, 0.43, t * 0.75); b = lerp(b, 0.17, t * 0.75);
+    }
   }
   // subtle per-vertex tint
   const j2 = 0.92 + jitter * 0.16;
@@ -165,6 +193,35 @@ function cloudTexture() {
   return tex;
 }
 
+/* ---------------- runway markings texture ---------------- */
+function runwayTexture() {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = '#31343a';
+  g.fillRect(0, 0, 1024, 96);
+  // asphalt speckle
+  for (let i = 0; i < 1400; i++) {
+    const v = 34 + Math.random() * 40;
+    g.fillStyle = `rgba(${v},${v + 2},${v + 6},0.55)`;
+    g.fillRect(Math.random() * 1024, Math.random() * 96, 2 + Math.random() * 3, 1 + Math.random() * 2);
+  }
+  // edge lines
+  g.fillStyle = 'rgba(235,238,240,0.92)';
+  g.fillRect(0, 7, 1024, 4);
+  g.fillRect(0, 85, 1024, 4);
+  // centerline dashes
+  for (let x = 40; x < 1024; x += 74) g.fillRect(x, 45, 44, 5);
+  // threshold piano keys (both ends)
+  for (const x0 of [18, 1024 - 18 - 60]) {
+    for (let k = 0; k < 6; k++) g.fillRect(x0 + k * 10, 16, 5, 64);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 /* ================= World ================= */
 export class World {
   constructor(scene) {
@@ -225,6 +282,12 @@ export class World {
     }
     this.half = half;
 
+    /* airbase: runway, apron, hangars, tower */
+    this.buildAirbase();
+
+    /* vegetation (instanced, rebuilt as the world recenters) */
+    this.buildVegetation();
+
     /* ocean */
     this.seaMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -262,9 +325,199 @@ export class World {
       this.clouds.push(s);
     }
     this.R = R;
+
+    /* cirrus deck — thin high wisps above everything */
+    this.cirrus = [];
+    const Rc = 18000;
+    for (let i = 0; i < 30; i++) {
+      const m = new THREE.SpriteMaterial({
+        map: tex, transparent: true, depthWrite: false, fog: true,
+        opacity: 0.09 + Math.random() * 0.08,
+        color: new THREE.Color().setHSL(0.58, 0.06, 0.97),
+      });
+      const s = new THREE.Sprite(m);
+      const bx = (Math.random() * 2 - 1) * Rc, bz = (Math.random() * 2 - 1) * Rc;
+      const by = 6800 + Math.random() * 2600;
+      s.scale.set(3200 + Math.random() * 2800, 750 + Math.random() * 550, 1);
+      s.position.set(bx, by, bz);
+      s.userData = { bx, by, bz };
+      scene.add(s);
+      this.cirrus.push(s);
+    }
+    this.Rc = Rc;
   }
 
   height(x, z) { return terrainHeight(x, z); }
+
+  /* ---------- airbase structures ---------- */
+  buildAirbase() {
+    const A = AIRBASE;
+    const scene = this.scene;
+    const g = new THREE.Group();
+
+    const rwy = new THREE.Mesh(
+      new THREE.PlaneGeometry(A.len, A.wid),
+      new THREE.MeshStandardMaterial({ map: runwayTexture(), roughness: 0.95, metalness: 0 })
+    );
+    rwy.rotation.x = -Math.PI / 2;
+    rwy.position.set(A.x, A.elev + 0.25, A.z);
+    rwy.receiveShadow = true;
+    g.add(rwy);
+
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x3c3f45, roughness: 0.95 });
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(300, 190), apronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(A.x - A.len / 2 + 250, A.elev + 0.2, A.z + 150);
+    apron.receiveShadow = true;
+    g.add(apron);
+
+    // hangars
+    const hangarMat = new THREE.MeshStandardMaterial({ color: 0x878d96, roughness: 0.7, metalness: 0.35 });
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.9 });
+    for (let i = 0; i < 3; i++) {
+      const hx = A.x - A.len / 2 + 160 + i * 100;
+      const hz = A.z + 175;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(78, 17, 48), hangarMat);
+      box.position.set(hx, A.elev + 8.5, hz);
+      box.castShadow = true; box.receiveShadow = true;
+      g.add(box);
+      const door = new THREE.Mesh(new THREE.PlaneGeometry(58, 12), doorMat);
+      door.position.set(hx, A.elev + 6.5, hz - 24.2);
+      door.rotation.y = Math.PI;
+      g.add(door);
+    }
+
+    // control tower
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.65, metalness: 0.3 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x16283a, roughness: 0.12, metalness: 0.7 });
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(15, 34, 15), towerMat);
+    shaft.position.set(A.x - A.len / 2 + 90, A.elev + 17, A.z - 130);
+    shaft.castShadow = true;
+    g.add(shaft);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(24, 9, 24), glassMat);
+    cab.position.set(A.x - A.len / 2 + 90, A.elev + 38, A.z - 130);
+    cab.castShadow = true;
+    g.add(cab);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(27, 1.6, 27), towerMat);
+    roof.position.set(A.x - A.len / 2 + 90, A.elev + 43.3, A.z - 130);
+    g.add(roof);
+
+    // runway edge lights (small emissive dots)
+    const lightGeo = new THREE.SphereGeometry(0.7, 6, 5);
+    const lightMat = new THREE.MeshBasicMaterial({ color: 0xffe9a0, fog: false });
+    const lights = new THREE.InstancedMesh(lightGeo, lightMat, 40);
+    const d = new THREE.Object3D();
+    let li = 0;
+    for (let k = 0; k < 20; k++) {
+      const lx = A.x - A.len / 2 + 20 + k * ((A.len - 40) / 19);
+      for (const side of [-1, 1]) {
+        d.position.set(lx, A.elev + 0.7, A.z + side * (A.wid / 2 + 3));
+        d.updateMatrix();
+        lights.setMatrixAt(li++, d.matrix);
+      }
+    }
+    lights.count = li;
+    g.add(lights);
+
+    scene.add(g);
+  }
+
+  /* ---------- instanced trees & rocks (deterministic per cell) ---------- */
+  buildVegetation() {
+    const scene = this.scene;
+    const MAXC = this.GRID * this.GRID * 256; // one candidate per 128m cell
+
+    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.55, 5.5, 5);
+    trunkGeo.translate(0, 2.75, 0);
+    const canopyGeo = new THREE.ConeGeometry(3.0, 9, 6);
+    canopyGeo.translate(0, 9.5, 0);
+    const rockGeo = new THREE.DodecahedronGeometry(1.7, 0);
+
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b4632, roughness: 1 });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6d6961, roughness: 0.95, flatShading: true });
+
+    const mk = (geo, mat) => {
+      const im = new THREE.InstancedMesh(geo, mat, MAXC);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.castShadow = true;
+      im.frustumCulled = false;
+      im.count = 0;
+      scene.add(im);
+      return im;
+    };
+    this.veg = { trunk: mk(trunkGeo, trunkMat), canopy: mk(canopyGeo, canopyMat), rock: mk(rockGeo, rockMat) };
+    this.vegMax = MAXC;
+    this._vegDummy = new THREE.Object3D();
+    this._vegColor = new THREE.Color();
+  }
+
+  rebuildVegetation(sx, sz) {
+    const { trunk, canopy, rock } = this.veg;
+    const dummy = this._vegDummy, col = this._vegColor;
+    const cell = 128;
+    const perChunk = this.CHUNK / cell; // 16
+    const baseCx = Math.floor(sx / cell), baseCz = Math.floor(sz / cell);
+    let ti = 0, ri = 0;
+    for (let ci = 0; ci < this.GRID; ci++) {
+      for (let cj = 0; cj < this.GRID; cj++) {
+        const icx0 = baseCx + (ci - this.half) * perChunk;
+        const icz0 = baseCz + (cj - this.half) * perChunk;
+        for (let gx = 0; gx < perChunk; gx++) {
+          for (let gz = 0; gz < perChunk; gz++) {
+            const icx = icx0 + gx, icz = icz0 + gz;
+            // trees
+            const r1 = hash(icx * 3 + 7, icz * 5 + 11);
+            if (r1 < 0.17 && ti < this.vegMax) {
+              const jx = hash(icx + 31, icz + 17), jz = hash(icx + 13, icz + 47);
+              const x = (icx + 0.15 + jx * 0.7) * cell;
+              const z = (icz + 0.15 + jz * 0.7) * cell;
+              const h = terrainHeight(x, z);
+              if (h > 16 && h < 520 && !nearAirbase(x, z, 300)) {
+                const hx = terrainHeight(x + 10, z), hz = terrainHeight(x, z + 10);
+                const dx = (hx - h) / 10, dz = (hz - h) / 10;
+                const ny = 1 / Math.sqrt(1 + dx * dx + dz * dz);
+                if (ny > 0.85) {
+                  const s = 0.65 + hash(icx + 91, icz + 23) * 0.85;
+                  dummy.position.set(x, h - 0.4, z);
+                  dummy.rotation.set(0, jx * 6.283, 0);
+                  dummy.scale.set(s, s * (0.8 + jz * 0.5), s);
+                  dummy.updateMatrix();
+                  trunk.setMatrixAt(ti, dummy.matrix);
+                  canopy.setMatrixAt(ti, dummy.matrix);
+                  col.setHSL(0.30 + jz * 0.08, 0.42 + jx * 0.2, 0.20 + jz * 0.14);
+                  canopy.setColorAt(ti, col);
+                  ti++;
+                }
+              }
+            }
+            // rocks (favor higher, rockier ground)
+            const r2 = hash(icx * 7 + 3, icz * 11 + 29);
+            if (r2 < 0.055 && ri < this.vegMax) {
+              const jx = hash(icx + 57, icz + 91), jz = hash(icx + 5, icz + 71);
+              const x = (icx + 0.1 + jx * 0.8) * cell;
+              const z = (icz + 0.1 + jz * 0.8) * cell;
+              const h = terrainHeight(x, z);
+              if (h > 8 && !nearAirbase(x, z, 300)) {
+                const s = 0.5 + hash(icx + 17, icz + 61) * 2.2;
+                dummy.position.set(x, h - s * 0.35, z);
+                dummy.rotation.set(jz * 3, jx * 6.283, jx * 2);
+                dummy.scale.set(s, s * (0.55 + jz * 0.5), s);
+                dummy.updateMatrix();
+                rock.setMatrixAt(ri++, dummy.matrix);
+              }
+            }
+          }
+        }
+      }
+    }
+    trunk.count = ti; canopy.count = ti; rock.count = ri;
+    trunk.instanceMatrix.needsUpdate = true;
+    canopy.instanceMatrix.needsUpdate = true;
+    rock.instanceMatrix.needsUpdate = true;
+    if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
+    trunk.computeBoundingSphere(); canopy.computeBoundingSphere(); rock.computeBoundingSphere();
+  }
 
   rebuildChunk(ch, ox, oz) {
     const { geo, colors } = ch;
@@ -307,6 +560,7 @@ export class World {
         ch.mesh.position.set(ox, 0, oz);
       }
     }
+    this.rebuildVegetation(sx, sz);
   }
 
   update(dt, focus) {
@@ -327,6 +581,14 @@ export class World {
       let x = u.bx - focus.x, z = u.bz - focus.z;
       if (x > R) u.bx -= 2 * R; else if (x < -R) u.bx += 2 * R;
       if (z > R) u.bz -= 2 * R; else if (z < -R) u.bz += 2 * R;
+      c.position.x = u.bx; c.position.z = u.bz;
+    }
+    const Rc = this.Rc;
+    for (const c of this.cirrus) {
+      const u = c.userData;
+      let x = u.bx - focus.x, z = u.bz - focus.z;
+      if (x > Rc) u.bx -= 2 * Rc; else if (x < -Rc) u.bx += 2 * Rc;
+      if (z > Rc) u.bz -= 2 * Rc; else if (z < -Rc) u.bz += 2 * Rc;
       c.position.x = u.bx; c.position.z = u.bz;
     }
   }
