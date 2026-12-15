@@ -99,6 +99,9 @@ export class EnemyManager {
       if (!e.alive) continue;
       const fm = e.fm;
 
+      /* burning wreck: no AI, just tumble & fall */
+      if (e.dying) { this.updateDying(e, dt); continue; }
+
       /* --- decide target point --- */
       tmpToP.subVectors(ppos, e.pos);
       const dist = tmpToP.length();
@@ -297,15 +300,17 @@ export class EnemyManager {
   }
 
   killEnemy(e) {
-    if (!e.alive) return;
-    e.alive = false;
-    e.dead = true;
-    const i = this.enemies.indexOf(e);
-    if (i >= 0) this.enemies.splice(i, 1);
+    if (!e.alive || e.dying) return;
+    e.dead = true;             // no longer targetable — wreck keeps flying
+    e.dying = 4;               // burning-fall countdown (ground impact ends it sooner)
+    e.spin = new THREE.Vector3(
+      (Math.random() - 0.5) * 13,
+      (Math.random() - 0.5) * 9,
+      (Math.random() - 0.5) * 17);
+    e.smokeT = 0;
     ctx.kills++;
     const wave = ctx.wave + 1;
     ctx.score += 100 + 25 * wave;
-    this.scene.remove(e.group);
     fx.explosion(e.pos.x, e.pos.y, e.pos.z, 1.45);
     if (ctx.audio) ctx.audio.explosion(e.pos.x, e.pos.y, e.pos.z);
     const reason = e.lastHit === 'missile' ? 'MISSILE HIT' : e.lastHit === 'flak' ? 'FLAK BURST' : 'CANNON FIRE';
@@ -313,10 +318,46 @@ export class EnemyManager {
     ctx.shake = Math.min(2.4, ctx.shake + 0.4);
     /* splash damage to nearby enemies */
     for (const other of this.enemies) {
-      if (other !== e && other.alive) {
+      if (other !== e && other.alive && !other.dead) {
         const d = other.pos.distanceTo(e.pos);
         if (d < 75) this.damageEnemy(other, Math.max(0, (1 - d / 75) * 28));
       }
+    }
+  }
+
+  /* burning wreck: ballistic tumble with fire/smoke until ground or burn-out */
+  updateDying(e, dt) {
+    const fm = e.fm;
+    e.dying -= dt;
+    fm.vel.y -= 9.81 * dt;
+    fm.pos.addScaledVector(fm.vel, dt);
+    const s = e.spin;
+    _spinE.set(s.x * dt, s.y * dt, s.z * dt, 'XYZ');
+    fm.quat.multiply(_spinQ.setFromEuler(_spinE)).normalize();
+    e.group.position.copy(fm.pos);
+    e.group.quaternion.copy(fm.quat);
+
+    e.smokeT -= dt;
+    if (e.smokeT <= 0) {
+      e.smokeT = 0.035;
+      fx.fire.spawn(fm.pos.x, fm.pos.y, fm.pos.z,
+        (Math.random() - 0.5) * 4, 1, (Math.random() - 0.5) * 4,
+        0.5 + Math.random() * 0.5, 3, 9, 0.9, 1, 0.55, 0.18);
+      fx.smoke.spawn(fm.pos.x, fm.pos.y, fm.pos.z,
+        (Math.random() - 0.5) * 3, 2, (Math.random() - 0.5) * 3,
+        1.6 + Math.random(), 4, 16, 0.5, 0.14, 0.13, 0.13);
+    }
+
+    const gh = Math.max(ctx.world.height(fm.pos.x, fm.pos.z), 0);
+    if (fm.pos.y <= gh + 2 || e.dying <= 0) {
+      e.alive = false;
+      this.scene.remove(e.group);
+      if (fm.pos.y <= gh + 2) {
+        fx.explosion(fm.pos.x, gh + 2, fm.pos.z, 1.6); // ground impact
+      } else {
+        fx.explosion(fm.pos.x, fm.pos.y, fm.pos.z, 0.9); // burned out
+      }
+      if (ctx.audio) ctx.audio.explosion(fm.pos.x, fm.pos.y, fm.pos.z);
     }
   }
 
@@ -333,3 +374,5 @@ const tmpUp = new THREE.Vector3();
 const tmpR = new THREE.Vector3();
 const tmpAxis = new THREE.Vector3();
 const tmpTargetQ = new THREE.Quaternion();
+const _spinQ = new THREE.Quaternion();
+const _spinE = new THREE.Euler();

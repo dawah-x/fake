@@ -215,7 +215,10 @@ function freshWave(w = 0) {
       ctx.weapons.lockTarget = e; ctx.weapons.lockProg = 1; ctx.weapons.locked = true;
     }
     ctx.weapons.firePlayerMissile();
-    for (let i = 0; i < 60 * 8 && e.alive; i++) frame(NEUTRAL, { noEnemies: true });
+    for (let i = 0; i < 60 * 8 && e.alive; i++) {
+      frame(NEUTRAL, { noEnemies: true });
+      if (e.dying) ctx.enemies.updateDying(e, dt); // advance the wreck while AI is frozen
+    }
   }
   check('second missile destroys target', !e.alive, `alive=${e.alive} hp=${e.hp.toFixed(0)}`);
 }
@@ -223,6 +226,9 @@ function freshWave(w = 0) {
 /* ============ T6: waves, ace, score ============ */
 {
   ctx.enemies.clear();
+  ctx.player.reset(); // isolate from T5 leftovers (position/attitude)
+  levelPlayer();
+  ctx.player.pos.set(0, 3000, 3000);
   ctx.score = 0; ctx.kills = 0;
   let totalKills = 0;
   for (let w = 0; w < TOTAL_WAVES; w++) {
@@ -237,7 +243,10 @@ function freshWave(w = 0) {
       check('ace has boosted limits', ace && ace.fm.gLimit === 10, `gLimit=${ace && ace.fm.gLimit}`);
     }
     for (const e of [...list]) { ctx.enemies.killEnemy(e); totalKills++; }
-    check(`wave ${w + 1} cleared`, ctx.enemies.list.length === 0);
+    // wrecks must finish falling (death-tumble) before the wave reports clear
+    let guard = 0;
+    while (ctx.enemies.list.length > 0 && guard++ < 700) frame(NEUTRAL);
+    check(`wave ${w + 1} cleared`, ctx.enemies.list.length === 0, `guard=${guard}`);
   }
   check('all kills counted', ctx.kills === totalKills, `${ctx.kills}/${totalKills}`);
   check('score accumulated', ctx.score > 0, `score=${ctx.score}`);
@@ -246,7 +255,9 @@ function freshWave(w = 0) {
 /* ============ T7: player death path ============ */
 {
   ctx.enemies.clear();
+  ctx.player.reset();
   levelPlayer();
+  ctx.player.pos.set(0, 3000, 3000);
   ctx.player.hull = 10;
   ctx.player.damage(999);
   check('player dies at 0 hull', ctx.player.dead);
