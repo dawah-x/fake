@@ -276,8 +276,7 @@ export class World {
         const mesh = new THREE.Mesh(geo, mat);
         mesh.receiveShadow = true;
         scene.add(mesh);
-        const n = (this.SEG + 1) * (this.SEG + 1);
-        this.chunks.push({ i, j, mesh, geo, colors: new Float32Array(n * 3) });
+        this.chunks.push({ i, j, mesh, built: false });
       }
     }
     this.half = half;
@@ -520,44 +519,125 @@ export class World {
   }
 
   rebuildChunk(ch, ox, oz) {
-    const { geo, colors } = ch;
+    const geo = ch.mesh.geometry;
     const pos = geo.attributes.position;
     const SEGp = this.SEG + 1;
+    // NOTE: PlaneGeometry spans [-CHUNK/2, +CHUNK/2] locally — sample heights at
+    // the vertex's REAL world position so physics, visuals, trees and the
+    // airbase all agree (previously off by half a chunk = 1024 m!).
+    const off = this.SEG / 2;
     for (let lz = 0; lz < SEGp; lz++) {
       for (let lx = 0; lx < SEGp; lx++) {
         const idx = lz * SEGp + lx;
-        const wx = ox + lx * this.CELL, wz = oz + lz * this.CELL;
+        const wx = ox + (lx - off) * this.CELL, wz = oz + (lz - off) * this.CELL;
         pos.setY(idx, terrainHeight(wx, wz));
       }
     }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
     const nrm = geo.attributes.normal;
+    if (!geo.attributes.color) {
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
+    }
+    const colors = geo.attributes.color.array;
     const out = [0, 0, 0];
     for (let k = 0; k < pos.count; k++) {
-      const wx = ox + (k % SEGp) * this.CELL, wz = oz + Math.floor(k / SEGp) * this.CELL;
+      const wx = ox + ((k % SEGp) - off) * this.CELL, wz = oz + (Math.floor(k / SEGp) - off) * this.CELL;
       terrainColor(pos.getY(k), nrm.getY(k), wx, wz, out);
       colors[k * 3] = out[0]; colors[k * 3 + 1] = out[1]; colors[k * 3 + 2] = out[2];
     }
-    if (!geo.attributes.color) {
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    } else {
-      geo.attributes.color.needsUpdate = true;
-    }
+    geo.attributes.color.needsUpdate = true;
     geo.computeBoundingSphere();
+    ch.built = true;
+  }
+
+  /* fast path: grid slid by exactly one chunk — relabel neighbour geometry
+     (zero recompute) and only rebuild the single newly-exposed edge */
+  _shiftX(step, sx) {
+    const G = this.GRID, C = this.CHUNK, half = this.half;
+    if (step > 0) {
+      for (let j = 0; j < G; j++) {
+        const freed = this.chunks[j].mesh.geometry; // old west column → recycled
+        for (let i = 0; i < G - 1; i++) {
+          const dst = this.chunks[i * G + j], src = this.chunks[(i + 1) * G + j];
+          dst.mesh.geometry = src.mesh.geometry;
+          dst.mesh.position.x = sx + (i - half) * C;
+        }
+        const edge = this.chunks[(G - 1) * G + j];
+        edge.mesh.geometry = freed;
+        edge.mesh.position.x = sx + (G - 1 - half) * C;
+        this.rebuildChunk(edge, edge.mesh.position.x, edge.mesh.position.z);
+      }
+    } else {
+      for (let j = 0; j < G; j++) {
+        const freed = this.chunks[(G - 1) * G + j].mesh.geometry; // old east column
+        for (let i = G - 1; i >= 1; i--) {
+          const dst = this.chunks[i * G + j], src = this.chunks[(i - 1) * G + j];
+          dst.mesh.geometry = src.mesh.geometry;
+          dst.mesh.position.x = sx + (i - half) * C;
+        }
+        const edge = this.chunks[j];
+        edge.mesh.geometry = freed;
+        edge.mesh.position.x = sx + (0 - half) * C;
+        this.rebuildChunk(edge, edge.mesh.position.x, edge.mesh.position.z);
+      }
+    }
+  }
+
+  _shiftZ(step, sz) {
+    const G = this.GRID, C = this.CHUNK, half = this.half;
+    if (step > 0) {
+      for (let i = 0; i < G; i++) {
+        const freed = this.chunks[i * G].mesh.geometry; // old north row
+        for (let j = 0; j < G - 1; j++) {
+          const dst = this.chunks[i * G + j], src = this.chunks[i * G + (j + 1)];
+          dst.mesh.geometry = src.mesh.geometry;
+          dst.mesh.position.z = sz + (j - half) * C;
+        }
+        const edge = this.chunks[i * G + (G - 1)];
+        edge.mesh.geometry = freed;
+        edge.mesh.position.z = sz + (G - 1 - half) * C;
+        this.rebuildChunk(edge, edge.mesh.position.x, edge.mesh.position.z);
+      }
+    } else {
+      for (let i = 0; i < G; i++) {
+        const freed = this.chunks[i * G + (G - 1)].mesh.geometry; // old south row
+        for (let j = G - 1; j >= 1; j--) {
+          const dst = this.chunks[i * G + j], src = this.chunks[i * G + (j - 1)];
+          dst.mesh.geometry = src.mesh.geometry;
+          dst.mesh.position.z = sz + (j - half) * C;
+        }
+        const edge = this.chunks[i * G];
+        edge.mesh.geometry = freed;
+        edge.mesh.position.z = sz + (0 - half) * C;
+        this.rebuildChunk(edge, edge.mesh.position.x, edge.mesh.position.z);
+      }
+    }
   }
 
   recenter(fx, fz) {
     const sx = Math.round(fx / this.CHUNK) * this.CHUNK;
     const sz = Math.round(fz / this.CHUNK) * this.CHUNK;
     if (sx === this.snapX && sz === this.snapZ) return;
+    const prevX = this.snapX, prevZ = this.snapZ;
+    const hasPrev = isFinite(prevX) && isFinite(prevZ);
+    const dx = hasPrev ? (sx - prevX) / this.CHUNK : 99;
+    const dz = hasPrev ? (sz - prevZ) / this.CHUNK : 99;
+    const fast = hasPrev && Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && (dx !== 0 || dz !== 0);
     this.snapX = sx; this.snapZ = sz;
-    for (const ch of this.chunks) {
-      const ox = sx + (ch.i - this.half) * this.CHUNK;
-      const oz = sz + (ch.j - this.half) * this.CHUNK;
-      if (ch.mesh.position.x !== ox || ch.mesh.position.z !== oz) {
-        this.rebuildChunk(ch, ox, oz);
-        ch.mesh.position.set(ox, 0, oz);
+
+    if (fast) {
+      // slid one chunk: relabel geometry, rebuild only the exposed edge
+      if (dx === 1 || dx === -1) this._shiftX(dx, sx);
+      if (dz === 1 || dz === -1) this._shiftZ(dz, sz);
+    } else {
+      for (const ch of this.chunks) {
+        const ox = sx + (ch.i - this.half) * this.CHUNK;
+        const oz = sz + (ch.j - this.half) * this.CHUNK;
+        if (!ch.built || ch.mesh.position.x !== ox || ch.mesh.position.z !== oz) {
+          ch.mesh.position.set(ox, 0, oz);
+          this.rebuildChunk(ch, ox, oz);
+        }
       }
     }
     this.rebuildVegetation(sx, sz);

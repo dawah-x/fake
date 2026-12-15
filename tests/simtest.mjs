@@ -149,6 +149,31 @@ function freshWave(w = 0) {
       if (!finite(ctx.world.height(x, z))) return false;
     return true;
   })());
+
+  // every rendered vertex must sit at the physics height for its world position
+  // (guards the half-chunk sampling offset bug) — also after grid slides
+  const w = ctx.world;
+  const checkGrid = (tag) => {
+    let bad = 0, n = 0;
+    for (const ch of w.chunks) {
+      const pos = ch.mesh.geometry.attributes.position;
+      for (let k = 0; k < pos.count; k += 37) {
+        const wx = ch.mesh.position.x + pos.getX(k);
+        const wz = ch.mesh.position.z + pos.getZ(k);
+        if (Math.abs(pos.getY(k) - w.height(wx, wz)) > 0.5) bad++;
+        n++;
+      }
+    }
+    check(tag, bad === 0, `${bad}/${n} mismatched`);
+  };
+  w.recenter(0, 0);
+  checkGrid('rendered terrain == physics (initial)');
+  w.recenter(2048, 0);
+  checkGrid('rendered terrain == physics (after +x slide)');
+  w.recenter(2048, -2048);
+  checkGrid('rendered terrain == physics (after -z slide)');
+  w.recenter(-6144, 4096);
+  checkGrid('rendered terrain == physics (after multi-chunk jump)');
 }
 
 /* ============ T2: integrated level flight ============ */
