@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://dawah-x.github.io/fake/sitemap.xml
