@@ -294,6 +294,7 @@ export class Weapons {
         for (const e of enemies.list) {
           if (e.dead) continue;
           if (segSphere(px, py, pz, b.x, b.y, b.z, e.pos.x, e.pos.y, e.pos.z, 7.5)) {
+            e.lastHit = 'cannon';
             e.damage(b.dmg, b.x, b.y, b.z);
             ctx.hits++; ctx.hitFlash = 1;
             if (ctx.audio) ctx.audio.hitmark();
@@ -391,7 +392,7 @@ export class Weapons {
       for (const e of ctx.enemies.list) {
         if (e.dead) continue;
         const d = Math.hypot(e.pos.x - x, e.pos.y - y, e.pos.z - z);
-        if (d < 70) { e.damage(60 * (1 - d / 90), x, y, z); ctx.hitFlash = 1; }
+        if (d < 70) { e.lastHit = 'missile'; e.damage(60 * (1 - d / 90), x, y, z); ctx.hitFlash = 1; }
       }
     } else if (!ctx.player.dead && !m.decoyed) {
       const P = ctx.player;

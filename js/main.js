@@ -139,7 +139,7 @@ function waveLogic(dt) {
     ctx.wave = ctx.waveIdx + 1;
     const def = WAVES[ctx.waveIdx];
     ctx.enemies.spawnWave(ctx.waveIdx, P.pos);
-    const isAce = def.scheme && def.scheme.id === 'ace';
+    const isAce = def.ace;
     toast(isAce
       ? `⚠ এসি পাইলট ইনকামিং — ${def.count} ব্যান্ডিট`
       : `ওয়েভ ${ctx.waveIdx + 1} · ${def.count} BANDITS INBOUND`,
