@@ -107,6 +107,8 @@ export class Weapons {
     d.y += (Math.random() - 0.5) * 0.007;
     d.z += (Math.random() - 0.5) * 0.007;
     d.normalize();
+    // muzzle flash at the gun port
+    fx.flash(o.x, o.y, o.z, 0.13);
     this.bullets.push({
       x: o.x, y: o.y, z: o.z,
       vx: d.x * 860 + P.fwd.x * P.speed * 0.55,

@@ -296,6 +296,30 @@ export function buildJet(scheme) {
     g.add(tip);
   }
 
+  /* ---- landing gear (visual; animated by Player.update) ---- */
+  const gear = new THREE.Group();
+  const strutM = new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.5, metalness: 0.6 });
+  const tireM = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.95, metalness: 0 });
+  function gearLeg(x, y, z, strutH, wheelR) {
+    const leg = new THREE.Group();
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, strutH, 6), strutM);
+    strut.position.y = -strutH / 2;
+    leg.add(strut);
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, wheelR * 0.55, 10), tireM);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.y = -strutH;
+    leg.add(wheel);
+    leg.position.set(x, y, z);
+    gear.add(leg);
+  }
+  gearLeg(0, -1.2, 3.6, 1.0, 0.3);       // nose gear
+  gearLeg(-2.3, -1.0, -0.4, 1.15, 0.4);  // left main
+  gearLeg(2.3, -1.0, -0.4, 1.15, 0.4);   // right main
+  gear.position.y = 1.5;                  // retracted: tucked into the airframe
+  gear.visible = false;
+  g.add(gear);
+  g.userData.gear = gear;
+
   g.traverse(o => { if (o.isMesh && o.name !== 'glow' && o.name !== 'vapor') o.castShadow = true; });
   g.userData.flames = flames;
   g.userData.vapor = vapor;
@@ -318,6 +342,11 @@ export class Player {
     this.vapor = this.group.userData.vapor;
     this.contrailT = 0;
     this.smokeT = 0;
+
+    // landing gear (G): down for runway ops — visual + drag + touchdown policy
+    this.gearDown = false;
+    this.gearVis = 0;
+    this.sprayT = 0;
     this.reset();
   }
 
@@ -331,6 +360,8 @@ export class Player {
   get aoa() { return this.fm.aoa; }
   get stalled() { return this.fm.stalled; }
   get throttle() { return this.fm.throttle; }
+  get fuel() { return this.fm.fuel; }
+  get fuelMax() { return this.fm.fuelMax; }
 
   reset() {
     const fm = this.fm;
@@ -341,6 +372,8 @@ export class Player {
     fm.rates.set(0, 0, 0);
     fm.throttle = 0.78;
     fm.speed = 260; fm.gLoad = 1; fm.aoa = 0; fm.stalled = false;
+    fm.fuel = fm.fuelMax;
+    fm.onGround = false;
     fm.basis();
     this.hull = 100;
     this.maxHull = 100;
@@ -349,6 +382,9 @@ export class Player {
     this.flares = 12;
     this.dead = false;
     this.deathReason = '';
+    this.gearDown = false;
+    this.gearVis = 0;
+    this.sprayT = 0;
     this.group.visible = true;
     this.group.position.copy(fm.pos);
     this.group.quaternion.copy(fm.quat);
@@ -360,24 +396,55 @@ export class Player {
     if (this.dead) return;
     const fm = this.fm;
 
+    // surface under the jet — ground effect + landing detection use it
+    const ghRaw = world.height(fm.pos.x, fm.pos.z);
+    const floor = Math.max(ghRaw, 0);
+    const water = ghRaw < -0.5;
+
     const throttle = inp.brake ? 0.1 : (inp.ab ? 1 : 0.78);
     // engine damage saps thrust
     const thrustScale = this.hull > 45 ? 1 : 0.55 + 0.45 * (this.hull / 45);
     fm.step(dt, {
       pitch: inp.pitch, roll: inp.roll, yaw: inp.yaw,
-      throttle, ab: inp.ab && !inp.brake, brake: inp.brake,
-    }, { time: ctx.time, turbulence: true, thrustScale });
+      throttle, ab: inp.ab && !inp.brake, brake: inp.brake, gear: this.gearDown,
+    }, { time: ctx.time, turbulence: true, thrustScale, groundH: floor });
 
     // sync render object
     this.group.position.copy(fm.pos);
     this.group.quaternion.copy(fm.quat);
 
-    // ground / water collision (water surface is a hard floor at y=0)
-    const gh = world.height(fm.pos.x, fm.pos.z);
-    const floor = Math.max(gh, 0);
-    if (fm.pos.y < floor + 5) {
-      this.die(gh < -1 ? 'পানিতে দুর্ঘটনা — WATER CRASH' : 'ভূমিতে আঘাত — TERRAIN CRASH');
-      return;
+    /* ---- ground / water contact ---- */
+    if (fm.onGround) {
+      // rolling on the wheels — but the sea is never a runway
+      if (water) { this.die('পানিতে দুর্ঘটনা — WATER CRASH'); return; }
+    } else if (fm.pos.y < floor + 2.6) {
+      const sink = Math.max(0, -fm.vel.y);
+      const eligible = !water && this.gearDown && fm.speed < 85 && sink < 7;
+      if (eligible) {
+        // touchdown: wheels on the deck
+        fm.onGround = true;
+        fm.pos.y = floor;
+        fm.vel.y = 0;
+        for (let i = 0; i < 5; i++) {
+          fx.smoke.spawn(
+            fm.pos.x + (Math.random() - 0.5) * 5, floor + 0.4 + Math.random() * 0.8,
+            fm.pos.z + (Math.random() - 0.5) * 5,
+            (Math.random() - 0.5) * 7, 1 + Math.random() * 2, (Math.random() - 0.5) * 7,
+            1.0 + Math.random() * 0.8, 1.3, 5, 0.55, 0.88, 0.89, 0.91);
+        }
+        ctx.shake = Math.min(2.4, ctx.shake + 0.35 + sink * 0.08);
+        if (ctx.audio) ctx.audio.tireThump();
+        if (sink < 4 && fm.speed < 72) {
+          ctx.score += 200;
+          if (ctx.feedMsg) ctx.feedMsg('সফল অবতরণ · LANDING +200');
+        }
+      } else if (water) {
+        this.die('পানিতে দুর্ঘটনা — WATER CRASH');
+        return;
+      } else {
+        this.die('ভূমিতে আঘাত — TERRAIN CRASH');
+        return;
+      }
     }
 
     // combat zone boundary (soft push-back: gentle from 4600, firm past 5200)
@@ -388,6 +455,36 @@ export class Player {
       fm.pos.x -= (fm.pos.x / rr) * push * dt;
       fm.pos.z -= (fm.pos.z / rr) * push * dt;
       if (rr > 6400) { const k = 6400 / rr; fm.pos.x *= k; fm.pos.z *= k; }
+    }
+
+    /* ---- landing gear animation (extension cycle ~0.75 s) ---- */
+    const gT = this.gearDown ? 1 : 0;
+    this.gearVis += clamp(gT - this.gearVis, -dt * 2.0, dt * 2.0);
+    const gearObj = this.group.userData.gear;
+    if (gearObj) {
+      gearObj.visible = this.gearVis > 0.03;
+      gearObj.position.y = (1 - this.gearVis) * 1.5;
+    }
+
+    /* ---- airframe shake: pre-stall shaker, transonic buffet, high-q flutter ---- */
+    if (fm.stalled) ctx.shake = Math.min(2.4, ctx.shake + dt * 1.4);
+    else if (Math.abs(fm.mach - 1) < 0.08) ctx.shake = Math.min(2.4, ctx.shake + dt * 0.7);
+    else if (fm.qbar > 52000) ctx.shake = Math.min(2.4, ctx.shake + dt * 0.25);
+
+    /* ---- sea-skim spray when blasting low over the water ---- */
+    if (water && fm.pos.y < 75 && !fm.onGround) {
+      this.sprayT -= dt;
+      if (this.sprayT <= 0) {
+        this.sprayT = 0.03;
+        for (const s of [-1, 1]) {
+          tmpV.set(2.4 * s, -1.5, -1.5).applyQuaternion(fm.quat).add(fm.pos);
+          fx.smoke.spawn(tmpV.x, Math.max(tmpV.y, 0.3), tmpV.z,
+            fm.vel.x * 0.35 + s * 3 + (Math.random() - 0.5) * 5,
+            2 + Math.random() * 3,
+            fm.vel.z * 0.35 + (Math.random() - 0.5) * 5,
+            1.0 + Math.random() * 0.6, 1.5, 5, 0.5, 0.97, 0.985, 1.0);
+        }
+      }
     }
 
     /* ---- visuals: afterburner flames ---- */

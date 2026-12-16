@@ -147,5 +147,90 @@ function run(fm, ctrl, seconds, opts = {}) {
   check('terminal roll 150–350 °/s', deg > 150 && deg < 350, `${deg.toFixed(0)}°/s`);
 }
 
+/* 11. ground effect: near the surface lift rises vs free air */
+{
+  const near = makeFM(500, 220);
+  const free = makeFM(500, 220);
+  // hold a constant 8 m AGL while the trim settles (groundH tracks the jet)
+  for (let i = 0; i < 180; i++) {
+    near.step(dt, { ...NEUTRAL }, { time: i * dt, groundH: near.pos.y - 8 });
+  }
+  run(free, NEUTRAL, 3);
+  check('ground effect raises lift', near.gLoad > free.gLoad + 0.05,
+    `n_near=${near.gLoad.toFixed(3)} n_free=${free.gLoad.toFixed(3)} ge=${near.groundEffect.toFixed(2)}`);
+}
+
+/* 12. transonic wave drag: M1 drag > subsonic drag */
+{
+  const m1 = makeFM(0, 343);
+  const sub = makeFM(0, 240);
+  m1.step(dt, { ...NEUTRAL, throttle: 0.3 }, { time: 0 });
+  sub.step(dt, { ...NEUTRAL, throttle: 0.3 }, { time: 0 });
+  check('transonic wave drag > subsonic', m1.cd > sub.cd + 0.008,
+    `cd_M1=${m1.cd.toFixed(3)} cd_M0.7=${sub.cd.toFixed(3)} M=${m1.mach.toFixed(2)}`);
+}
+
+/* 13. fuel: AB burns much faster; empty tanks = engine out */
+{
+  const ab = makeFM(3000, 260);
+  const f0 = ab.fuel;
+  run(ab, { ...NEUTRAL, throttle: 1, ab: true }, 10);
+  const abBurn = f0 - ab.fuel;
+  const mil = makeFM(3000, 260);
+  const f1 = mil.fuel;
+  run(mil, { ...NEUTRAL, throttle: 0.6 }, 10);
+  const milBurn = f1 - mil.fuel;
+  check('AB burns ≫ mil fuel', abBurn > milBurn * 2.5,
+    `AB=${abBurn.toFixed(1)}kg vs mil=${milBurn.toFixed(1)}kg per 10s`);
+
+  const dead = makeFM(3000, 300);
+  dead.fuel = 0;
+  run(dead, { ...NEUTRAL, throttle: 1, ab: true }, 10);
+  check('zero fuel → engine out decelerates', dead.speed < 285,
+    `V=${dead.speed.toFixed(0)} thr=${dead.throttle.toFixed(2)}`);
+}
+
+/* 14. throttle spool: gradual spool-up, not instant */
+{
+  const fm = makeFM(3000, 260);
+  fm.throttle = 0.2;
+  run(fm, { ...NEUTRAL, throttle: 1 }, 0.5);
+  check('throttle spools up gradually', fm.throttle > 0.25 && fm.throttle < 0.5, `thr=${fm.throttle.toFixed(2)}`);
+  run(fm, { ...NEUTRAL, throttle: 1 }, 3);
+  check('throttle reaches full after spool', fm.throttle > 0.95, `thr=${fm.throttle.toFixed(2)}`);
+}
+
+/* 15. landing gear adds drag */
+{
+  const up = makeFM(1000, 250);
+  const dn = makeFM(1000, 250);
+  up.step(dt, { ...NEUTRAL, gear: false }, { time: 0 });
+  dn.step(dt, { ...NEUTRAL, gear: true }, { time: 0 });
+  check('gear down adds drag', dn.cd > up.cd + 0.01, `Δcd=${(dn.cd - up.cd).toFixed(3)}`);
+}
+
+/* 16. takeoff run: roll, rotate, lift off the runway */
+{
+  const fm = makeFM(0, 70);
+  fm.pos.y = 0;
+  fm.vel.set(0, 0, 70);
+  fm.quat.identity();
+  fm.basis();
+  fm.onGround = true;
+  let liftoffT = -1, yDuring = 1e9;
+  for (let i = 0; i < 60 * 30 && liftoffT < 0; i++) {
+    fm.step(dt, {
+      pitch: i > 45 ? 1 : 0, roll: 0, yaw: 0,
+      throttle: 1, ab: true, brake: false, gear: true,
+    }, { time: i * dt, groundH: 0 });
+    if (fm.onGround) yDuring = Math.min(yDuring, fm.pos.y);
+    else liftoffT = i * dt;
+  }
+  check('takeoff run rotates & lifts off', liftoffT > 0 && fm.pos.y > 0.3,
+    `t=${liftoffT.toFixed(1)}s y=${fm.pos.y.toFixed(1)} V=${fm.speed.toFixed(0)}`);
+  check('wheels never sink through runway', yDuring >= -0.01, `minY=${yDuring.toFixed(3)}`);
+  check('climbing after liftoff', fm.vel.y > 0.5, `vy=${fm.vel.y.toFixed(1)}`);
+}
+
 console.log('\n' + (fails === 0 ? '✅ FLIGHT TESTS PASSED' : `❌ ${fails} FAILED`));
 process.exit(fails ? 1 : 0);

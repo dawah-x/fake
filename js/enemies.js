@@ -88,6 +88,8 @@ export class EnemyManager {
       this.scene.add(group);
       this.enemies.push(e);
     }
+    if (ctx.audio) { ctx.audio.wave(); ctx.audio.say('bandits'); }
+    ctx.inbound = this.list.length;
   }
 
   /* ---- main AI ---- */
@@ -162,12 +164,32 @@ export class EnemyManager {
         if (!isFinite(bank)) bank = 0;
       }
       const desiredBank = clamp(-e.fm.pos.x * 0.0003 - 0.25, -1.15, 1.15);
-      const rollCmd = clamp((desiredBank - bank) * 1.8, -1, 1);
+      const rollCmdJ = clamp((desiredBank - bank) * 1.8, -1, 1);
+      let rollCmd = rollCmdJ;
 
       /* --- pitch/yaw from orientation error --- */
       const pitchErr = clamp(tmpDir.dot(e.up) * 1.6, -1, 1);
       const yawErr = clamp(tmpDir.dot(e.right) * 1.8, -1, 1);
       let pitchCmd = clamp(pitchErr * 1.7 + e.skill * 0.12, -1, 1);
+
+      /* --- defensive jink: player on their six → hard random weave --- */
+      if (!p.dead && !e.jinkT && !e.evading) {
+        tmpJ1.subVectors(p.pos, e.pos);
+        const dJ = tmpJ1.length();
+        if (dJ < 950) {
+          const back = tmpJ2.copy(e.fwd).multiplyScalar(-1).dot(tmpJ1.normalize());
+          if (back > 0.86) {
+            e.jinkT = 1.1 + Math.random() * 0.9;
+            e.jinkSeed = Math.random() * 10;
+          }
+        }
+      }
+      if (e.jinkT > 0) {
+        e.jinkT -= dt;
+        const t = ctx.time * 7 + (e.jinkSeed || 0) * 3;
+        pitchCmd = clamp(pitchCmd + Math.sin(t) * 0.85, -1, 1);
+        rollCmd = clamp(rollCmd + Math.sin(t * 0.7 + 1.3), -1, 1);
+      }
 
       /* --- speed management (throttle/AB/brake) --- */
       let desiredSpd = e.desiredSpd;
@@ -373,6 +395,7 @@ const tmpFwd = new THREE.Vector3();
 const tmpUp = new THREE.Vector3();
 const tmpR = new THREE.Vector3();
 const tmpAxis = new THREE.Vector3();
+const tmpJ1 = new THREE.Vector3(), tmpJ2 = new THREE.Vector3();
 const tmpTargetQ = new THREE.Quaternion();
 const _spinQ = new THREE.Quaternion();
 const _spinE = new THREE.Euler();

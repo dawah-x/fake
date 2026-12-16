@@ -44,6 +44,13 @@ export class AudioManager {
       this.windSrc.connect(this.windBP); this.windBP.connect(this.windGain); this.windGain.connect(this.master);
       this.windSrc.start();
 
+      // ground rollout rumble (wheels on the runway)
+      this.grndGain = ctxA.createGain(); this.grndGain.gain.value = 0;
+      this.grndLP = ctxA.createBiquadFilter(); this.grndLP.type = 'lowpass'; this.grndLP.frequency.value = 170; this.grndLP.Q.value = 1.4;
+      this.grndSrc = ctxA.createBufferSource(); this.grndSrc.buffer = this.noiseBuf; this.grndSrc.loop = true;
+      this.grndSrc.connect(this.grndLP); this.grndLP.connect(this.grndGain); this.grndGain.connect(this.master);
+      this.grndSrc.start();
+
       // continuous lock tone
       this.lockOsc = ctxA.createOscillator(); this.lockOsc.type = 'square'; this.lockOsc.frequency.value = 1150;
       this.lockGain = ctxA.createGain(); this.lockGain.gain.value = 0;
@@ -106,6 +113,11 @@ export class AudioManager {
     this.osc1.frequency.setTargetAtTime(52 + spd01 * 36 + (ab ? 22 : 0), A.currentTime, 0.12);
     this.osc2.frequency.setTargetAtTime(78 + spd01 * 55 + (ab ? 33 : 0), A.currentTime, 0.12);
     this.windGain.gain.setTargetAtTime(playing ? spd01 * spd01 * 0.14 : 0, A.currentTime, 0.2);
+
+    // ground rollout rumble while rolling on the wheels
+    let gr = 0;
+    if (playing && P && !P.dead && P.fm && P.fm.onGround) gr = Math.min(0.14, P.speed / 480);
+    this.grndGain.gain.setTargetAtTime(gr, A.currentTime, 0.1);
 
     // ambient combat pad (tension bed while bandits are in the sky)
     const engaged = playing && this._ctxRef && this._ctxRef.enemies && this._ctxRef.enemies.list.length > 0;
@@ -280,6 +292,17 @@ export class AudioManager {
   hit() { this._noise(0.18, 0.22, 'highpass', 700, 1400); }
   hitmark() { this._blip(2100, 0.045, 0.1); }
   flare() { this._noise(0.5, 0.2, 'bandpass', 500, 2400, 0.8); }
+  /* landing gear actuator: hydraulic whine + end clunk */
+  gearMotor() {
+    this._noise(0.55, 0.09, 'bandpass', 520, 300, 2.4);
+    setTimeout(() => { this._noise(0.09, 0.16, 'lowpass', 420, 180, 1); this._blip(160, 0.06, 0.1); }, 540);
+  }
+  /* touchdown: tire chirp + airframe thump */
+  tireThump() {
+    this._noise(0.14, 0.3, 'bandpass', 1900, 700, 1.2);
+    this._noise(0.22, 0.34, 'lowpass', 260, 80, 1);
+    this._blip(64, 0.1, 0.22);
+  }
   ui() { this._blip(700, 0.06, 0.1); }
   wave() {
     this._blip(520, 0.12, 0.14);

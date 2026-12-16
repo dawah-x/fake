@@ -377,5 +377,122 @@ function freshWave(w = 0) {
   check('zone warning armed at boundary', ctx.zoneWarn === true || rr > 4900, `warn=${ctx.zoneWarn}`);
 }
 
+/* ============ T12: landing — gear down, gentle contact ============ */
+{
+  ctx.enemies.clear();
+  ctx.weapons.clear();
+  ctx.player.reset();
+  const P = ctx.player;
+  const ab = ctx.world.AIRBASE || { x: 2750, z: 1750, elev: 360 };
+  P.pos.set(ab.x, ab.elev + 2.5, ab.z); // contact on the first frame — policy is what we test
+  P.fm.quat.identity();
+  P.fm.basis();
+  P.fm.vel.set(0, -3.5, 70);          // sink 3.5 m/s, 70 m/s over the threshold
+  P.fm.rates.set(0, 0, 0);
+  P.gearDown = true;
+  ctx.score = 0;
+  let landed = false;
+  for (let i = 0; i < 120 && !landed; i++) { frame(NEUTRAL, { noEnemies: true }); landed = P.fm.onGround; }
+  check('gear-down approach touches down', landed, `y=${P.pos.y.toFixed(1)}`);
+  check('player survives landing', !P.dead, P.deathReason || '');
+  check('wheels on runway elevation', landed && Math.abs(P.pos.y - ab.elev) < 0.6, `y=${P.pos.y.toFixed(2)}`);
+  check('good landing scores bonus', ctx.score >= 200, `score=${ctx.score}`);
+  // rollout stays planted (auto-trim is disarmed on the wheels)
+  let bounced = false;
+  const vRoll = P.speed;
+  for (let i = 0; i < 60; i++) { frame(NEUTRAL, { noEnemies: true }); if (!P.fm.onGround) bounced = true; }
+  check('rollout stays on the ground', !bounced && !P.dead, `y=${P.pos.y.toFixed(1)} V=${P.speed.toFixed(0)}`);
+  check('rollout slows or holds speed', P.speed < vRoll + 12, `${vRoll.toFixed(0)} → ${P.speed.toFixed(0)}`);
+
+  // takeoff: fire the AB, rotate, climb away
+  let airborne = false;
+  for (let i = 0; i < 60 * 20 && !airborne; i++) {
+    frame({ ...NEUTRAL, pitch: 1, ab: true }, { noEnemies: true });
+    if (!P.fm.onGround && P.pos.y > ab.elev + 20) airborne = true;
+  }
+  check('rotation & takeoff after run', airborne,
+    `y=${P.pos.y.toFixed(1)} V=${P.speed.toFixed(0)} vy=${P.fm.vel.y.toFixed(1)} dead=${P.dead} ${P.deathReason || ''}`);
+}
+
+/* ============ T13: bad landings & crashes ============ */
+{
+  const ab = ctx.world.AIRBASE || { x: 2750, z: 1750, elev: 360 };
+
+  // (a) gear down but way too fast → TERRAIN crash
+  ctx.enemies.clear();
+  ctx.player.reset();
+  const Pa = ctx.player;
+  Pa.pos.set(ab.x, ab.elev + 2, ab.z);
+  Pa.fm.quat.identity(); Pa.fm.basis();
+  Pa.fm.vel.set(0, -2, 130);
+  Pa.gearDown = true;
+  frame(NEUTRAL, { noEnemies: true });
+  check('too-fast gear-down landing crashes', Pa.dead && /TERRAIN/.test(Pa.deathReason), Pa.deathReason);
+
+  // (b) gear up over the runway at landing speed → belly crash
+  ctx.player.reset();
+  const Pb = ctx.player;
+  Pb.pos.set(ab.x, ab.elev + 2, ab.z);
+  Pb.fm.quat.identity(); Pb.fm.basis();
+  Pb.fm.vel.set(0, -3, 70);
+  Pb.gearDown = false;
+  frame(NEUTRAL, { noEnemies: true });
+  check('gear-up contact is a crash', Pb.dead && /TERRAIN/.test(Pb.deathReason), Pb.deathReason);
+
+  // (c) ditching: sea contact is always fatal, gear or not
+  let sea = null;
+  for (let x = -6000; x <= 6000 && !sea; x += 500) {
+    for (let z = -6000; z <= 6000 && !sea; z += 500) {
+      if (ctx.world.height(x, z) < -15) sea = { x, z };
+    }
+  }
+  ctx.player.reset();
+  const Pc = ctx.player;
+  if (sea) {
+    Pc.pos.set(sea.x, 2.0, sea.z);
+    Pc.fm.quat.identity(); Pc.fm.basis();
+    Pc.fm.vel.set(0, 0, 80);
+    Pc.gearDown = true;
+    frame(NEUTRAL, { noEnemies: true });
+    check('water contact is always fatal', Pc.dead && /WATER/.test(Pc.deathReason), Pc.deathReason || `sea=${!!sea}`);
+  } else {
+    check('water contact is always fatal', false, 'no sea found in arena');
+  }
+}
+
+/* ============ T14: gear animation cycle ============ */
+{
+  ctx.player.reset();
+  const P = ctx.player;
+  check('gear starts retracted', P.gearDown === false && P.gearVis === 0);
+  P.gearDown = true;
+  runFrames(50, NEUTRAL, { noEnemies: true }); // ~0.83 s > 0.5 s cycle
+  const gearObj = P.group.userData.gear;
+  check('gear extends when commanded', P.gearVis > 0.9 && gearObj.visible === true,
+    `vis=${P.gearVis.toFixed(2)}`);
+  check('gear hangs below the airframe', gearObj.position.y < 0.05, `gy=${gearObj.position.y.toFixed(2)}`);
+  P.gearDown = false;
+  runFrames(50, NEUTRAL, { noEnemies: true });
+  check('gear retracts when stowed', P.gearVis < 0.1 && gearObj.visible === false, `vis=${P.gearVis.toFixed(2)}`);
+}
+
+/* ============ T15: fuel state ============ */
+{
+  ctx.player.reset();
+  levelPlayer();
+  const P = ctx.player;
+  check('reset refills the tanks', Math.abs(P.fuel - P.fuelMax) < 0.01, `fuel=${P.fuel.toFixed(0)}/${P.fuelMax}`);
+  const f0 = P.fuel;
+  const abInp = { ...NEUTRAL, ab: true };
+  runFrames(600, abInp, { noEnemies: true }); // 10 s of AB
+  check('AB burns fuel in flight', P.fuel < f0 - 30, `burned=${(f0 - P.fuel).toFixed(1)} kg`);
+  // flameout: empty tanks → thrust gone
+  P.fm.fuel = 0;
+  P.fm.throttle = 1;
+  const v0 = P.speed;
+  runFrames(600, abInp, { noEnemies: true });
+  check('empty tanks → engine out', P.speed < v0 - 5 && !P.fm.ab, `V=${v0.toFixed(0)} → ${P.speed.toFixed(0)}`);
+}
+
 console.log('\n' + (fails === 0 ? '✅ SIM TESTS PASSED' : `❌ ${fails} FAILED`));
 process.exit(fails ? 1 : 0);

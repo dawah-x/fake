@@ -197,6 +197,13 @@ function setupInput() {
           toast(ctx.player.missiles <= 0 ? 'মিসাইল শেষ' : 'লক নেই — লক হলে ছাড়ুন', 'amber', 1400);
         }
         break;
+      case 'KeyG':
+        if (ctx.state === 'playing') {
+          ctx.player.gearDown = !ctx.player.gearDown;
+          if (ctx.audio) ctx.audio.gearMotor();
+          toast(ctx.player.gearDown ? 'গিয়ার নিচে — GEAR DOWN' : 'গিয়ার উপরে — GEAR UP', 'amber', 1200);
+        }
+        break;
       case 'KeyM':
         toggleMute();
         break;

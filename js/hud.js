@@ -608,6 +608,7 @@ export class Hud {
       else if (ctx.enemyLocking) list.push(['MSL LOCK', AMBER, true]);
       if (radarAlt < 220 && pitch < 0.12) list.push(['_PULL UP _', RED, true]);
       if (P.stalled || P.speed < 72) list.push(['STALL', AMBER, true]);
+      if (P.fuelMax > 0 && P.fuel / P.fuelMax < 0.12) list.push(['FUEL LOW', AMBER, true]);
       if (P.speed > 680) list.push(['OVERSPEED', AMBER, false]);
       if (ctx.zoneWarn) list.push(['RETURN TO COMBAT ZONE', AMBER, false]);
       if (ctx.waveIdx >= 0 && ctx.waveIdx < TOTAL_WAVES && ctx.enemies && ctx.enemies.list.length === 0) {
@@ -672,6 +673,11 @@ export class Hud {
     g.font = `600 ${Math.round(10.5 * sc)}px ${FONT}`;
     g.fillText(`M ${mach.toFixed(2)}   ·   ${(P.speed * 3.6 / 1.852).toFixed(0)} KTS TRUE`, x, y + 16 * sc);
 
+    // fuel state (burns faster in AB; empty tanks = engine out)
+    const fuelPct = P.fuelMax > 0 ? P.fuel / P.fuelMax : 1;
+    g.fillStyle = fuelPct < 0.1 ? RED : fuelPct < 0.3 ? AMBER : GREEN;
+    g.fillText(`FUEL ${Math.round(P.fuel)} KG`, x, y + 27 * sc);
+
     // weapons panel (right)
     const wx = W - 16 * sc;
     g.textAlign = 'right';
@@ -683,6 +689,10 @@ export class Hud {
     g.fillText(`MSL ${P.missiles}${lock ? ' ◆LOCK' : ''}`, wx, H - 54 * sc);
     g.fillStyle = P.flares > 0 ? GREEN : '#666';
     g.fillText(`FLR ${P.flares}`, wx, H - 34 * sc);
+    if (P.gearDown) {
+      g.fillStyle = AMBER;
+      g.fillText('GEAR DN', wx, H - 14 * sc);
+    }
   }
 
   drawRadar(g, cx, cy, r, sc) {
