@@ -119,6 +119,40 @@ export class AudioManager {
     if (playing && P && !P.dead && P.fm && P.fm.onGround) gr = Math.min(0.14, P.speed / 480);
     this.grndGain.gain.setTargetAtTime(gr, A.currentTime, 0.1);
 
+    // landing-gear warning horn: low + slow + gear up on approach power
+    if (playing && P && !P.dead && !P.gearDown && P.fm) {
+      const gw = this._ctxRef && this._ctxRef.world;
+      const aglG = gw ? P.pos.y - Math.max(gw.height(P.pos.x, P.pos.z), 0) : 9999;
+      const onApproach = P.throttle < 0.45 || P.fm.vel.y < -3;
+      if (aglG < 300 && P.speed < 150 && P.speed > 25 && onApproach) {
+        this._gearT = (this._gearT || 0) - dt;
+        if (this._gearT <= 0) {
+          this._gearT = 0.75;
+          this._blip(720, 0.16, 0.09);
+          setTimeout(() => this._blip(560, 0.16, 0.09), 190);
+        }
+      } else this._gearT = 0;
+    }
+
+    // G-strain breathing above 6.5 G (pilot grunts under load)
+    if (playing && P && !P.dead && P.gLoad > 6.5) {
+      this._gT = (this._gT || 0) - dt;
+      if (this._gT <= 0) {
+        this._gT = 1.15;
+        this._noise(0.55, 0.12, 'bandpass', 480, 260, 1.6);
+      }
+    } else this._gT = 0.2;
+
+    // tire screech under hard braking on the runway
+    if (playing && P && !P.dead && P.fm && P.fm.onGround &&
+        this._input && this._input.brake && P.speed > 35) {
+      this._scT = (this._scT || 0) - dt;
+      if (this._scT <= 0) {
+        this._scT = 0.3;
+        this._noise(0.32, 0.09, 'bandpass', 2300, 1700, 3.5);
+      }
+    } else this._scT = 0;
+
     // ambient combat pad (tension bed while bandits are in the sky)
     const engaged = playing && this._ctxRef && this._ctxRef.enemies && this._ctxRef.enemies.list.length > 0;
     this.padGain.gain.setTargetAtTime(engaged ? 0.03 : (playing ? 0.012 : 0.006), A.currentTime, 0.8);

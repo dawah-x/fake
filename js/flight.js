@@ -71,7 +71,7 @@ export class FlightModel {
     this.onGround = false;            // wheels down & rolling (game enables on landing)
 
     // --- telemetry ---
-    this.speed = 0; this.mach = 0;
+    this.speed = 0; this.mach = 0; this.groundSpeed = 0;
     this.aoa = 0; this.sideslip = 0;
     this.gLoad = 1; this.qbar = 0;
     this.stalled = false; this.throttle = 0.75; this.ab = false;
@@ -88,6 +88,9 @@ export class FlightModel {
     this.up.set(0, 1, 0).applyQuaternion(this.quat);
   }
 
+  /** actual mass: lightens as fuel burns (full tanks = mass, empty ≈ −1.6 t) */
+  get effMass() { return this.mass - (this.fuelMax - this.fuel); }
+
   /**
    * ctrl: { pitch, roll, yaw ∈ [-1,1], throttle ∈ [0,1] (target), ab, brake, gear }
    * opts: { time, turbulence: bool, thrustScale: number, groundH: number }
@@ -98,12 +101,21 @@ export class FlightModel {
     dt = clamp(dt, 0, 0.05);
     this.basis();
     const fwd = this.fwd, right = this.right, up = this.up;
+    const m = this.effMass; // lightens as fuel burns
 
     const alt = Math.max(this.pos.y, 0);
     const rho = 1.225 * Math.exp(-alt / 8500);
-    let V = this.vel.length();
-    this.speed = V;
     const aSound = Math.max(280, 340 - alt * 0.0041);
+
+    /* wind: aero responds to AIR-relative velocity; the ground track
+       integrates true velocity — crab angles & drift emerge naturally */
+    const wnd = opts.wind;
+    const rvx = this.vel.x - (wnd ? wnd.x : 0);
+    const rvy = this.vel.y - (wnd ? wnd.y : 0);
+    const rvz = this.vel.z - (wnd ? wnd.z : 0);
+    const V = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz); // true airspeed
+    this.speed = V;
+    this.groundSpeed = this.vel.length();
     this.mach = V / aSound;
 
     // ground height under the aircraft (surface for ground effect / rollout)
@@ -114,9 +126,9 @@ export class FlightModel {
     const ge = groundH !== undefined && agl < 16 ? clamp(1 - agl / 16, 0, 1) : 0;
     this.groundEffect = ge;
 
-    // velocity in body frame
+    // air-relative velocity in body frame
     _q.copy(this.quat).invert();
-    _vb.copy(this.vel).applyQuaternion(_q);
+    _vb.set(rvx, rvy, rvz).applyQuaternion(_q);
 
     let aoa = 0, beta = 0;
     const tailwind = _vb.z; // forward component of airflow
@@ -161,7 +173,7 @@ export class FlightModel {
     /* ---------- forces ---------- */
     const F = _F.set(0, 0, 0);
     if (V > 1) {
-      _vd.copy(this.vel).divideScalar(V);
+      _vd.set(rvx, rvy, rvz).divideScalar(V);
       // lift ⟂ velocity, inside body symmetry plane: velocity × right
       _ld.crossVectors(_vd, right);
       const lm = _ld.length();
@@ -186,7 +198,7 @@ export class FlightModel {
     F.addScaledVector(fwd, thrust);
 
     // gravity
-    F.y -= this.mass * 9.81;
+    F.y -= m * 9.81;
 
     /* ---------- turbulence / gusts ---------- */
     if (opts.turbulence) {
@@ -200,12 +212,12 @@ export class FlightModel {
 
     /* ---------- specific force / G-load ---------- */
     _sf.copy(F);
-    _sf.y += this.mass * 9.81; // remove gravity → accelerometer reads specific force
-    const n = _sf.dot(up) / (this.mass * 9.81);
+    _sf.y += m * 9.81; // remove gravity → accelerometer reads specific force
+    const n = _sf.dot(up) / (m * 9.81);
     this.gLoad += (n - this.gLoad) * Math.min(1, dt * 10);
 
     /* ---------- translational integration ---------- */
-    _acc.copy(F).divideScalar(mass(this));
+    _acc.copy(F).divideScalar(m);
     this.vel.addScaledVector(_acc, dt);
     this.pos.addScaledVector(this.vel, dt);
 
@@ -249,7 +261,7 @@ export class FlightModel {
     // Disabled on the wheels (real jets disarm trim for ground ops).
     if (Math.abs(ctrl.pitch ?? 0) < 0.12 && !this.onGround) {
       const qFloor = Math.max(this.qbar, 300);
-      const aoaTrim = clamp((this.mass * 9.81) / (qFloor * this.S * this.CLalpha), 0.004, 0.21);
+      const aoaTrim = clamp((m * 9.81) / (qFloor * this.S * this.CLalpha), 0.004, 0.21);
       const trim = clamp((aoaTrim - aoa) * 3.5, -0.5, 0.5);
       pitchCmd = clamp(pitchCmd + trim, -1, 1);
     }
@@ -261,6 +273,9 @@ export class FlightModel {
     // mach tuck: center-of-pressure shift pushes the nose down through M1
     const tuck = 0.5 * clamp((this.mach - 0.9) / 0.35, 0, 1) * qs;
     ax += tuck;
+    // ground effect: center of pressure shifts aft → gentle nose-up near the
+    // surface (the wheels restrain it on the runway, so only airborne)
+    if (!this.onGround) ax -= 0.5 * ge * qs;
     let ay = (yawCmd * this.yawCtrl
       + beta * this.yawStatic
       - r.y * this.yawDamp
@@ -321,4 +336,3 @@ export class FlightModel {
   }
 }
 
-function mass(fm) { return fm.mass; }

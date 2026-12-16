@@ -12,7 +12,7 @@ import { Weapons } from './weapons.js';
 import { fx } from './fx.js';
 import { Hud } from './hud.js';
 import { AudioManager } from './audio.js';
-import { createInputState, applyMouseMovement, buildInput, resetStick } from './input.js';
+import { createInputState, applyMouseMovement, buildInput, resetStick, setMouseFly } from './input.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -22,8 +22,10 @@ const _q = new THREE.Quaternion();
 const input = {
   pitch: 0, roll: 0, yaw: 0, ab: false, brake: false, gun: false, lookX: 0, lookY: 0,
 };
-const inSt = createInputState(); // virtual-stick state (see js/input.js)
+const inSt = createInputState(); // keyboard-only flight by default (js/input.js)
 let lastMX = null, lastMY = null; // windowed-mode mouse delta fallback
+let lockGraceUntil = 0;           // swallow the pointer-lock acquisition jump
+try { inSt.mouseFly = localStorage.getItem('falcon_strike_mousefly') === '1'; } catch { /* default off */ }
 
 let waveGap = 0, endScheduled = false, toastTimer = 0;
 const clock = new THREE.Clock();
@@ -170,6 +172,7 @@ function readInput(dt) {
    If the embed blocks it, the delta-based stick still self-centres, so
    controls keep working (visible cursor) — never stuck deflection. */
 function wantPointerLock() {
+  if (!inSt.mouseFly) return; // WASD-only mode: no lock needed, cursor stays free
   const c = document.getElementById('gl');
   if (!c || !c.requestPointerLock) return;
   try {
@@ -187,7 +190,9 @@ let unlockAt = -1e9; // ignore the Escape keydown that accompanies an unlock
 function setupInput() {
   // losing the lock (Esc / alt-tab) while playing → pause, never stuck input
   document.addEventListener('pointerlockchange', () => {
-    if (!document.pointerLockElement) {
+    if (document.pointerLockElement) {
+      lockGraceUntil = performance.now() + 150; // ignore the acquisition jump
+    } else {
       unlockAt = performance.now();
       if (ctx.state === 'playing') togglePause();
     }
@@ -226,7 +231,10 @@ function setupInput() {
       case 'KeyG':
         if (ctx.state === 'playing') {
           ctx.player.gearDown = !ctx.player.gearDown;
-          if (ctx.audio) ctx.audio.gearMotor();
+          if (ctx.audio) {
+            ctx.audio.gearMotor();
+            if (ctx.player.gearDown) ctx.audio.say('gear down');
+          }
           toast(ctx.player.gearDown ? 'গিয়ার নিচে — GEAR DOWN' : 'গিয়ার উপরে — GEAR UP', 'amber', 1200);
         }
         break;
@@ -243,6 +251,7 @@ function setupInput() {
     const dx = hasM ? e.movementX : (lastMX === null ? 0 : e.clientX - lastMX);
     const dy = hasM ? e.movementY : (lastMY === null ? 0 : e.clientY - lastMY);
     lastMX = e.clientX; lastMY = e.clientY;
+    if (performance.now() < lockGraceUntil) return; // pointer-lock jump guard
     applyMouseMovement(inSt, dx, dy);
   });
   window.addEventListener('mousedown', e => {
@@ -274,6 +283,21 @@ function setupUI() {
   });
   $('btn-controls').addEventListener('click', () => { if (ctx.audio) ctx.audio.ui(); hide('menu'); show('controls'); });
   $('btn-ctrl-back').addEventListener('click', () => { if (ctx.audio) ctx.audio.ui(); hide('controls'); show('menu'); });
+  const mfBtn = $('btn-mousefly');
+  if (mfBtn) {
+    const label = () => {
+      mfBtn.textContent = inSt.mouseFly
+        ? '🖱️ মাউস ফ্লাইট: চালু — বন্ধ করে WASD-এ যান'
+        : '🖱️ মাউস ফ্লাইট: বন্ধ — WASD দিয়ে উড়ুন';
+    };
+    label();
+    mfBtn.addEventListener('click', () => {
+      if (ctx.audio) ctx.audio.ui();
+      setMouseFly(inSt, !inSt.mouseFly);
+      try { localStorage.setItem('falcon_strike_mousefly', inSt.mouseFly ? '1' : '0'); } catch { /* ignore */ }
+      label();
+    });
+  }
   $('btn-mute').addEventListener('click', () => { if (ctx.audio) { ctx.audio.init(); ctx.audio.resume(); } toggleMute(); });
   $('btn-resume').addEventListener('click', () => { if (ctx.audio) ctx.audio.ui(); togglePause(); });
   $('btn-restart').addEventListener('click', () => { if (ctx.audio) ctx.audio.ui(); startGame(); });

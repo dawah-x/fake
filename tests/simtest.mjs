@@ -494,5 +494,23 @@ function freshWave(w = 0) {
   check('empty tanks → engine out', P.speed < v0 - 5 && !P.fm.ab, `V=${v0.toFixed(0)} → ${P.speed.toFixed(0)}`);
 }
 
+/* ============ T16: clean spawn — the jet must NOT wander by itself ============ */
+{
+  ctx.enemies.clear();
+  ctx.player.reset();
+  const P = ctx.player;
+  const align = P.fm.vel.dot(P.fm.fwd) / (P.fm.vel.length() * P.fm.fwd.length());
+  check('spawn velocity points along the nose', align > 0.99, `dot=${align.toFixed(3)}`);
+
+  runFrames(300, NEUTRAL, { noEnemies: true }); // 5 s hands-off
+  const fwdY = P.fm.fwd.y;
+  check('hands-off: stays level (no pitching wander)',
+    Math.abs(fwdY) < 0.12, `fwd.y=${fwdY.toFixed(3)}`);
+  check('hands-off: keeps cruise speed (no drag tumble)',
+    P.speed > 230 && P.speed < 340, `V=${P.speed.toFixed(0)}`);
+  check('hands-off: wings stay level (no rolling wander)',
+    Math.abs(P.fm.rates.z) < 0.35, `rollRate=${P.fm.rates.z.toFixed(3)}`);
+}
+
 console.log('\n' + (fails === 0 ? '✅ SIM TESTS PASSED' : `❌ ${fails} FAILED`));
 process.exit(fails ? 1 : 0);

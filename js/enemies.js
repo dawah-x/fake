@@ -215,10 +215,11 @@ export class EnemyManager {
       }
 
       /* --- integrate with the flight model --- */
+      const wind = ctx.world.windAt ? ctx.world.windAt(fm.pos.x, fm.pos.y, fm.pos.z) : undefined;
       fm.step(dt, {
         pitch: pitchCmd, roll: rollCmd, yaw: clamp(yawErr, -1, 1),
         throttle, ab, brake,
-      }, { time: ctx.time, turbulence: true });
+      }, { time: ctx.time, turbulence: true, wind });
       e.speed = fm.speed;
       e.gLoad = fm.gLoad;
 

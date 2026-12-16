@@ -15,6 +15,7 @@ export class Hud {
   constructor() {
     this.canvas = document.getElementById('hud');
     this.g = this.canvas.getContext('2d');
+    this.peakG = 1; // G-meter peak hold
     this.resize();
   }
 
@@ -169,6 +170,15 @@ export class Hud {
     /* ---------- heading tape (top) ---------- */
     this.drawHeadingTape(g, cx, 22 * sc, 260 * sc, heading, sc);
 
+    /* ---------- mission clock ---------- */
+    {
+      const t = Math.floor(ctx.time);
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `700 ${Math.round(12 * sc)}px ${FONT}`;
+      g.fillStyle = GREEN_D;
+      g.fillText(`T+${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`, cx, 50 * sc);
+    }
+
     /* ---------- speed tape (left) ---------- */
     this.drawTape(g, cx - 195 * sc, cy, 'SPD', kts.toFixed(0), 'KTS', -1, kts, 20, sc, P.speed > 680 ? AMBER : GREEN);
     /* ---------- altitude tape (right) ---------- */
@@ -177,6 +187,26 @@ export class Hud {
     /* ---------- AoA & VSI instruments ---------- */
     this.drawAoaGauge(g, cx - 195 * sc, cy + 152 * sc, 31 * sc, sc, P);
     this.drawVsiGauge(g, cx + 195 * sc, cy + 152 * sc, 31 * sc, sc, P);
+
+    /* ---------- wind (from world.windAt): arrow + FROM bearing ---------- */
+    if (ctx.world && ctx.world.windAt) {
+      const w = ctx.world.windAt(P.pos.x, P.pos.y, P.pos.z);
+      const wSpd = Math.hypot(w.x, w.z);
+      const toB = (Math.atan2(w.x, -w.z) * 180 / Math.PI + 360) % 360;
+      const fromB = (toB + 180) % 360;
+      const wx0 = cx - 195 * sc, wy0 = cy + 212 * sc;
+      g.save();
+      g.translate(wx0 - 40 * sc, wy0);
+      g.rotate((toB - heading) * Math.PI / 180); // relative to the nose
+      g.strokeStyle = GREEN; g.fillStyle = GREEN; g.lineWidth = 1.6 * sc;
+      g.beginPath(); g.moveTo(0, 8 * sc); g.lineTo(0, -7 * sc); g.stroke();
+      g.beginPath(); g.moveTo(-3.5 * sc, -3 * sc); g.lineTo(0, -9 * sc); g.lineTo(3.5 * sc, -3 * sc); g.closePath(); g.fill();
+      g.restore();
+      g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.font = `600 ${Math.round(10.5 * sc)}px ${FONT}`;
+      g.fillStyle = GREEN;
+      g.fillText(`WND ${String(Math.round(fromB)).padStart(3, '0')}° ${Math.round(wSpd * 1.94)}KT`, wx0 - 28 * sc, wy0);
+    }
 
     /* ---------- radar altitude small ---------- */
     g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -188,6 +218,10 @@ export class Hud {
     this.drawWarnings(g, cx, cy, sc, radarAlt, pitch, mach, P);
 
     /* ---------- bottom panels ---------- */
+    // G-meter peak hold: decays slowly, resets when the pilot relaxes
+    this.peakG = Math.max(P.gLoad, this.peakG - dt * 0.4);
+    if (P.gLoad < 1.1) this.peakG = Math.max(1, this.peakG - dt * 2.5);
+
     this.drawStatus(g, W, H, sc, mach, P);
 
     /* ---------- radar ---------- */
@@ -624,6 +658,10 @@ export class Hud {
       if (radarAlt < 220 && pitch < 0.12) list.push(['_PULL UP _', RED, true]);
       if (P.stalled || P.speed < 72) list.push(['STALL', AMBER, true]);
       if (P.fuelMax > 0 && P.fuel / P.fuelMax < 0.12) list.push(['FUEL LOW', AMBER, true]);
+      if (!P.gearDown && radarAlt < 300 && P.speed < 150 && P.speed > 25 &&
+          (P.throttle < 0.45 || P.fm.vel.y < -3)) {
+        list.push(['GEAR UP — গিয়ার নামান', AMBER, true]);
+      }
       if (P.speed > 680) list.push(['OVERSPEED', AMBER, false]);
       if (ctx.zoneWarn) list.push(['RETURN TO COMBAT ZONE', AMBER, false]);
       if (ctx.waveIdx >= 0 && ctx.waveIdx < TOTAL_WAVES && ctx.enemies && ctx.enemies.list.length === 0) {
@@ -677,11 +715,17 @@ export class Hud {
     g.textAlign = 'right';
     g.fillStyle = abOn ? RED : GREEN;
     g.fillText(`THR ${thr}%${abOn ? ' ▲AB' : ''}`, x + bw / 2 + 74 * sc, y + 4 * sc);
+    // exhaust gas temperature (derived from throttle/AB — engine health cue)
+    const egt = Math.round(340 + P.throttle * 430 + (abOn ? 170 : 0));
+    g.fillStyle = egt > 880 ? AMBER : GREEN;
+    g.fillText(`EGT ${egt}°`, x + bw / 2 + 74 * sc, y + 16 * sc);
     // G & Mach
     g.textAlign = 'left';
     const gLoad = P.gLoad;
     g.fillStyle = gLoad > 8.5 ? AMBER : GREEN;
     g.fillText(`G ${gLoad.toFixed(1)}`, x - bw / 2 - 74 * sc, y + 4 * sc);
+    g.fillStyle = GREEN_D;
+    g.fillText(`PK ${this.peakG.toFixed(1)}`, x - bw / 2 - 74 * sc, y + 16 * sc);
     g.fillStyle = GREEN;
     // mach small under hull
     g.textAlign = 'center';
@@ -704,9 +748,20 @@ export class Hud {
     g.fillText(`MSL ${P.missiles}${lock ? ' ◆LOCK' : ''}`, wx, H - 54 * sc);
     g.fillStyle = P.flares > 0 ? GREEN : '#666';
     g.fillText(`FLR ${P.flares}`, wx, H - 34 * sc);
-    if (P.gearDown) {
-      g.fillStyle = AMBER;
-      g.fillText('GEAR DN', wx, H - 14 * sc);
+    // landing-gear lamps: three greens = down & locked (nose / left / right)
+    if (P.gearVis > 0.03 || P.gearDown) {
+      const gy = H - 16 * sc;
+      g.textAlign = 'right';
+      g.font = `700 ${Math.round(9.5 * sc)}px ${FONT}`;
+      g.fillStyle = P.gearVis > 0.92 ? GREEN : AMBER;
+      g.fillText('GEAR', wx, gy - 8 * sc);
+      for (let i = 0; i < 3; i++) {
+        g.fillStyle = P.gearVis > 0.92 ? '#8dff5a' : P.gearVis > 0.05 ? '#ffc14d' : 'rgba(80,90,80,0.5)';
+        const lx = wx - (3 - i) * 14 * sc;
+        g.fillRect(lx, gy, 10 * sc, 6 * sc);
+        g.strokeStyle = 'rgba(4,10,6,0.85)'; g.lineWidth = 1;
+        g.strokeRect(lx, gy, 10 * sc, 6 * sc);
+      }
     }
   }
 

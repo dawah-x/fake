@@ -213,8 +213,9 @@ export function buildJet(scheme) {
     g.add(d);
   }
 
-  // engine nozzles + petal rings
+  // engine nozzles + petal rings (animated: AB opens the petals)
   const petalGeo = makePetalGeo();
+  const petalMeshes = [];
   for (const side of [-1, 1]) {
     const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.48, 1.4, 12), dark);
     noz.rotation.x = Math.PI / 2;
@@ -223,6 +224,7 @@ export function buildJet(scheme) {
     const petals = new THREE.Mesh(petalGeo, dark);
     petals.position.set(0.55 * side, -0.05, -5.45);
     g.add(petals);
+    petalMeshes.push(petals);
     const glow = new THREE.Mesh(new THREE.CircleGeometry(0.36, 16),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.9, 0.25), transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     glow.rotation.y = Math.PI;
@@ -319,6 +321,43 @@ export function buildJet(scheme) {
   gear.visible = false;
   g.add(gear);
   g.userData.gear = gear;
+  g.userData.petals = petalMeshes;
+
+  /* ---- speedbrake: dorsal panel behind the cockpit ---- */
+  const sbrake = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 2.4),
+    new THREE.MeshStandardMaterial({ color: 0x50565e, metalness: 0.6, roughness: 0.45 }));
+  sbrake.position.set(0, 0.92, -1.6);
+  g.add(sbrake);
+  g.userData.sbrake = sbrake;
+
+  /* ---- anti-collision strobe (top of the tail) ---- */
+  const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.06, fog: false }));
+  strobe.position.set(0, 2.7, -4.1);
+  g.add(strobe);
+  g.userData.strobe = strobe;
+
+  /* ---- landing light: soft beam while the gear is down ---- */
+  const ldlight = new THREE.Group();
+  const beamGeo = new THREE.ConeGeometry(7, 70, 12, 1, true);
+  beamGeo.rotateX(Math.PI / 2);           // apex → +Z (forward)
+  beamGeo.translate(0, 0, 35);
+  const beam = new THREE.Mesh(beamGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0xfff3c4, transparent: true, opacity: 0.07,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    }));
+  beam.position.set(0, -1.0, 5.5);
+  beam.rotation.x = 0.12;                 // tilt the beam slightly down
+  ldlight.add(beam);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 3, 2.4), fog: false }));
+  lamp.position.set(0, -1.0, 5.7);
+  ldlight.add(lamp);
+  ldlight.visible = false;
+  g.add(ldlight);
+  g.userData.ldlight = ldlight;
+  ldlight.traverse(o => { o.castShadow = false; }); // additive beam must not cast shadows
 
   g.traverse(o => { if (o.isMesh && o.name !== 'glow' && o.name !== 'vapor') o.castShadow = true; });
   g.userData.flames = flames;
@@ -368,7 +407,8 @@ export class Player {
     fm.pos.set(0, 1300, 4200);
     if (ctx.world) fm.pos.y = Math.max(1300, ctx.world.height(0, 4200) + 600);
     fm.quat.setFromAxisAngle(UP_AXIS, Math.PI); // face north (-Z)
-    fm.vel.set(0, 0, 260);
+    // velocity ALONG the nose — a mismatch here made the jet wander on spawn
+    fm.vel.set(0, 0, 260).applyQuaternion(fm.quat);
     fm.rates.set(0, 0, 0);
     fm.throttle = 0.78;
     fm.speed = 260; fm.gLoad = 1; fm.aoa = 0; fm.stalled = false;
@@ -404,10 +444,11 @@ export class Player {
     const throttle = inp.brake ? 0.1 : (inp.ab ? 1 : 0.78);
     // engine damage saps thrust
     const thrustScale = this.hull > 45 ? 1 : 0.55 + 0.45 * (this.hull / 45);
+    const wind = world.windAt ? world.windAt(fm.pos.x, fm.pos.y, fm.pos.z) : undefined;
     fm.step(dt, {
       pitch: inp.pitch, roll: inp.roll, yaw: inp.yaw,
       throttle, ab: inp.ab && !inp.brake, brake: inp.brake, gear: this.gearDown,
-    }, { time: ctx.time, turbulence: true, thrustScale, groundH: floor });
+    }, { time: ctx.time, turbulence: true, thrustScale, groundH: floor, wind });
 
     // sync render object
     this.group.position.copy(fm.pos);
@@ -466,6 +507,29 @@ export class Player {
       gearObj.position.y = (1 - this.gearVis) * 1.5;
     }
 
+    /* ---- speedbrake: dorsal panel pops up on airbrake ---- */
+    const sb = this.group.userData.sbrake;
+    if (sb) sb.rotation.x += ((inp.brake ? -0.95 : 0) - sb.rotation.x) * Math.min(1, dt * 7);
+
+    /* ---- nozzle petals: contract at idle/mil, blossom wide in AB ---- */
+    const petals = this.group.userData.petals;
+    if (petals) {
+      const ns = 0.88 + (fm.ab ? 0.3 : fm.throttle * 0.1);
+      for (const p of petals) p.scale.set(ns, ns, 1);
+    }
+
+    /* ---- anti-collision strobe on the tail (~1 flash/s) ---- */
+    const strobe = this.group.userData.strobe;
+    if (strobe) {
+      this._strobeT = (this._strobeT || 0) - dt;
+      if (this._strobeT <= 0) this._strobeT = 1.15;
+      strobe.material.opacity = this._strobeT > 1.04 ? 1 : 0.06;
+    }
+
+    /* ---- landing-light beam while the gear is down ---- */
+    const ldl = this.group.userData.ldlight;
+    if (ldl) ldl.visible = this.gearVis > 0.5 && !this.dead;
+
     /* ---- airframe shake: pre-stall shaker, transonic buffet, high-q flutter ---- */
     if (fm.stalled) ctx.shake = Math.min(2.4, ctx.shake + dt * 1.4);
     else if (Math.abs(fm.mach - 1) < 0.08) ctx.shake = Math.min(2.4, ctx.shake + dt * 0.7);
@@ -483,6 +547,28 @@ export class Player {
             2 + Math.random() * 3,
             fm.vel.z * 0.35 + (Math.random() - 0.5) * 5,
             1.0 + Math.random() * 0.6, 1.5, 5, 0.5, 0.97, 0.985, 1.0);
+        }
+      }
+    }
+
+    /* ---- rollout details: tire smoke under hard braking, AB ground dust ---- */
+    if (fm.onGround) {
+      this._grndFxT = (this._grndFxT || 0) - dt;
+      if (this._grndFxT <= 0) {
+        if (inp.brake && fm.speed > 35) {
+          this._grndFxT = 0.06;
+          for (const s of [-1, 1]) {
+            tmpV.set(1.9 * s, -1.6, -0.5).applyQuaternion(fm.quat).add(fm.pos);
+            fx.smoke.spawn(tmpV.x, floor + 0.4, tmpV.z,
+              (Math.random() - 0.5) * 3, 0.8, (Math.random() - 0.5) * 3,
+              0.7 + Math.random() * 0.5, 1.1, 6, 0.5, 0.85, 0.86, 0.88);
+          }
+        } else if (fm.ab && fm.throttle > 0.9 && fm.speed < 95) {
+          this._grndFxT = 0.08;
+          tmpV.set(0, -0.5, -7).applyQuaternion(fm.quat).add(fm.pos);
+          fx.groundDust(tmpV.x, floor + 1, tmpV.z, 0.7);
+        } else {
+          this._grndFxT = 0.05;
         }
       }
     }

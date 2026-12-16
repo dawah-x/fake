@@ -232,5 +232,31 @@ function run(fm, ctrl, seconds, opts = {}) {
   check('climbing after liftoff', fm.vel.y > 0.5, `vy=${fm.vel.y.toFixed(1)}`);
 }
 
+/* 17. wind: aero uses air-relative velocity — ground speed ≠ airspeed */
+{
+  const tail = makeFM(2000, 260);
+  run(tail, NEUTRAL, 8, { wind: { x: 0, y: 0, z: 10 } }); // 10 m/s tailwind
+  check('tailwind: ground speed exceeds airspeed',
+    tail.groundSpeed > tail.speed + 4,
+    `gs=${tail.groundSpeed.toFixed(1)} as=${tail.speed.toFixed(1)}`);
+
+  const cross = makeFM(2000, 260);
+  run(cross, NEUTRAL, 12, { wind: { x: 8, y: 0, z: 0 } }); // crosswind toward +X
+  check('crosswind: weathervane crabs into the wind',
+    cross.fwd.x < -0.005, `fwd.x=${cross.fwd.x.toFixed(4)}`);
+}
+
+/* 18. fuel mass: the jet lightens as tanks drain → better acceleration */
+{
+  const heavy = makeFM(3000, 260);           // full tanks (1600 kg)
+  const light = makeFM(3000, 260);
+  light.fuel = 120;                          // nearly empty but not flameout
+  run(heavy, { ...NEUTRAL, throttle: 1, ab: true }, 10);
+  run(light, { ...NEUTRAL, throttle: 1, ab: true }, 10);
+  check('light jet out-accelerates heavy jet',
+    light.speed > heavy.speed + 1,
+    `light=${light.speed.toFixed(1)} heavy=${heavy.speed.toFixed(1)} effMass=${light.effMass.toFixed(0)}`);
+}
+
 console.log('\n' + (fails === 0 ? '✅ FLIGHT TESTS PASSED' : `❌ ${fails} FAILED`));
 process.exit(fails ? 1 : 0);

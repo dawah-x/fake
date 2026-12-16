@@ -216,6 +216,13 @@ function runwayTexture() {
   for (const x0 of [18, 1024 - 18 - 60]) {
     for (let k = 0; k < 6; k++) g.fillRect(x0 + k * 10, 16, 5, 64);
   }
+  // runway designators, readable on approach from either end
+  g.fillStyle = 'rgba(235,238,240,0.95)';
+  g.font = 'bold 44px Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.save(); g.translate(150, 48); g.rotate(-Math.PI / 2); g.fillText('09', 0, 0); g.restore();
+  g.save(); g.translate(1024 - 150, 48); g.rotate(Math.PI / 2); g.fillText('27', 0, 0); g.restore();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -284,6 +291,9 @@ export class World {
     /* airbase: runway, apron, hangars, tower */
     this.buildAirbase();
 
+    /* high-altitude airliner + contrail */
+    this.buildAirliner();
+
     /* vegetation (instanced, rebuilt as the world recenters) */
     this.buildVegetation();
 
@@ -347,6 +357,20 @@ export class World {
   }
 
   height(x, z) { return terrainHeight(x, z); }
+
+  /**
+   * Prevailing wind (m/s, vector the air moves TOWARD): freshens with
+   * altitude and varies gently over the terrain. Deterministic — tests
+   * and the windsock / HUD agree on it.
+   */
+  windAt(x, y, z) {
+    const alt = Math.max(y || 0, 0);
+    const shear = 0.55 + Math.min(alt, 6000) / 6000 * 0.95; // boundary-layer profile
+    const gust = Math.sin(x * 0.00042 + z * 0.00031) * 1.6 + Math.sin(z * 0.0007 + 1.7) * 0.9;
+    const spd = Math.max(1.2, 4.2 + gust) * shear;
+    // blows toward ~075° (east-northeast) — i.e. from the WSW
+    return { x: spd * 0.96, y: 0, z: spd * -0.28 };
+  }
 
   /* ---------- airbase structures ---------- */
   buildAirbase() {
@@ -418,7 +442,81 @@ export class World {
     lights.count = li;
     g.add(lights);
 
+    /* windsock — animated from windAt() in update() */
+    const sock = new THREE.Group();
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.6, roughness: 0.4 });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7, 6), poleMat);
+    pole.position.y = 3.5;
+    pole.castShadow = true;
+    sock.add(pole);
+    const sockPivot = new THREE.Group();
+    sockPivot.position.y = 6.8;
+    const sockGeo = new THREE.ConeGeometry(0.75, 4.2, 8);
+    sockGeo.rotateX(Math.PI / 2);   // apex → +Z (downwind)
+    sockGeo.translate(0, 0, 2.1);   // wide end sits on the pole
+    const sockMesh = new THREE.Mesh(sockGeo,
+      new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.85, side: THREE.DoubleSide }));
+    sockPivot.add(sockMesh);
+    sock.add(sockPivot);
+    sock.position.set(A.x - A.len / 2 + 70, A.elev, A.z - 95);
+    g.add(sock);
+    this.windsock = sock;
+    this.windsockPivot = sockPivot;
+
+    /* apron ground crew: fuel truck, tug, cargo — scale cues for the field */
+    const mkVeh = (w, h, d, col, x, z, ry = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.6, metalness: 0.3 }));
+      m.position.set(x, A.elev + h / 2 + 0.3, z);
+      m.rotation.y = ry;
+      m.castShadow = true;
+      g.add(m);
+      return m;
+    };
+    // fuel tanker (white tank on a red chassis)
+    const tanker = mkVeh(10.5, 2.6, 2.8, 0xe8eaec, A.x - A.len / 2 + 300, A.z + 165, 0.35);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 8, 10),
+      new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.45, metalness: 0.5 }));
+    tank.rotation.z = Math.PI / 2;
+    tank.position.set(0, 1.6, 0);
+    tanker.add(tank);
+    mkVeh(3.2, 2.2, 2.6, 0xd23b2a, A.x - A.len / 2 + 288, A.z + 161, 0.35); // cab
+    mkVeh(4.4, 1.7, 2.4, 0xe8b21a, A.x - A.len / 2 + 340, A.z + 185, -0.6); // tug
+    mkVeh(3.2, 2.6, 2.6, 0x7a8290, A.x - A.len / 2 + 356, A.z + 175, 0.15); // cargo
+    mkVeh(3.2, 2.6, 2.6, 0x9a5a3a, A.x - A.len / 2 + 360, A.z + 148, -0.2); // cargo
+
     scene.add(g);
+  }
+
+  /* high-altitude airliner dragging a contrail across the sky */
+  buildAirliner() {
+    const g = new THREE.Group();
+    const skin = new THREE.MeshStandardMaterial({ color: 0xe6e9ee, roughness: 0.5, metalness: 0.35 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.7, 26, 4, 8), skin);
+    body.rotation.z = Math.PI / 2; // capsule along X (direction of travel)
+    g.add(body);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(7, 0.6, 36), skin);
+    wing.position.set(1, -0.6, 0);
+    g.add(wing);
+    const htail = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.5, 13), skin);
+    htail.position.set(-13.5, 0.8, 0);
+    g.add(htail);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(5, 6.5, 0.5), skin);
+    fin.position.set(-13.5, 3.8, 0);
+    g.add(fin);
+    // persistent contrail (two trails merging)
+    const ctMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.38, fog: false, depthWrite: false,
+    });
+    for (const dz of [-1.4, 1.4]) {
+      const ct = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 4.5, 950, 6, 1, true), ctMat);
+      ct.rotation.z = Math.PI / 2;         // length along X
+      ct.position.set(-490, 0.6, dz);
+      g.add(ct);
+    }
+    g.position.set(-9500, 7600, -3200);
+    this.airliner = g;
+    this.scene.add(g);
   }
 
   /* ---------- instanced trees & rocks (deterministic per cell) ---------- */
@@ -646,6 +744,22 @@ export class World {
   update(dt, focus) {
     this.time += dt;
     this.recenter(focus.x, focus.z);
+
+    /* windsock: points downwind, droops when the air is calm */
+    if (this.windsock) {
+      const A = AIRBASE;
+      const w = this.windAt(this.windsock.position.x, A.elev + 7, this.windsock.position.z);
+      const spd = Math.hypot(w.x, w.z);
+      this.windsock.rotation.y = Math.atan2(w.x, w.z);
+      const droop = Math.max(0, Math.min(0.85, 1.15 - spd * 0.11));
+      this.windsockPivot.rotation.x += (droop - this.windsockPivot.rotation.x) * Math.min(1, dt * 3);
+    }
+
+    /* airliner cruising at altitude */
+    if (this.airliner) {
+      this.airliner.position.x += 115 * dt;
+      if (this.airliner.position.x > 11000) this.airliner.position.x = -11000;
+    }
     // sky follows camera
     this.sky.position.copy(ctx.camera.position);
     this.sea.position.set(focus.x, 0, focus.z);
