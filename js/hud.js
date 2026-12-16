@@ -148,6 +148,21 @@ export class Hud {
     /* ---------- center gun reticle ---------- */
     this.drawReticle(g, cx, cy, sc);
 
+    /* ---------- virtual stick indicator (mouse deflection, self-centres) ---------- */
+    {
+      const sxi = ctx.stickX || 0, syi = ctx.stickY || 0;
+      if (Math.abs(sxi) + Math.abs(syi) > 0.04) {
+        const ix = cx + sxi * 46 * sc, iy = cy + syi * 46 * sc;
+        g.save();
+        g.strokeStyle = 'rgba(141,255,90,0.4)';
+        g.fillStyle = 'rgba(141,255,90,0.9)';
+        g.lineWidth = 1.3 * sc;
+        g.beginPath(); g.moveTo(cx, cy); g.lineTo(ix, iy); g.stroke();
+        g.beginPath(); g.arc(ix, iy, 4.5 * sc, 0, Math.PI * 2); g.fill();
+        g.restore();
+      }
+    }
+
     /* ---------- target boxes / lock ---------- */
     this.drawTargets(g, sc, pxPerDeg);
 

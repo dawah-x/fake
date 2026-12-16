@@ -12,6 +12,7 @@ import { Weapons } from './weapons.js';
 import { fx } from './fx.js';
 import { Hud } from './hud.js';
 import { AudioManager } from './audio.js';
+import { createInputState, applyMouseMovement, buildInput, resetStick } from './input.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -21,6 +22,8 @@ const _q = new THREE.Quaternion();
 const input = {
   pitch: 0, roll: 0, yaw: 0, ab: false, brake: false, gun: false, lookX: 0, lookY: 0,
 };
+const inSt = createInputState(); // virtual-stick state (see js/input.js)
+let lastMX = null, lastMY = null; // windowed-mode mouse delta fallback
 
 let waveGap = 0, endScheduled = false, toastTimer = 0;
 const clock = new THREE.Clock();
@@ -59,6 +62,8 @@ function startGame() {
   waveGap = 1.4;
   endScheduled = false;
   ctx.state = 'playing';
+  resetStick(inSt);          // no leftover deflection from menus/UI
+  wantPointerLock();         // gesture comes from the Start button click
   hideAllScreens();
   toast('রাডারে শত্রু সনাক্ত — প্রস্তুত হোন', 'amber', 3200);
   if (ctx.audio) { ctx.audio.resume(); ctx.audio.wave(); }
@@ -68,6 +73,7 @@ function toMenu() {
   ctx.state = 'menu';
   ctx.camMode = 'chase';
   ctx.time = 0;
+  releasePointerLock();
   ctx.player.reset();
   ctx.player.group.visible = true;
   ctx.enemies.clear();
@@ -82,9 +88,12 @@ function togglePause() {
   if (ctx.state === 'playing') {
     ctx.state = 'paused';
     show('pause');
+    releasePointerLock();
   } else if (ctx.state === 'paused') {
     ctx.state = 'playing';
     hide('pause');
+    resetStick(inSt);        // resume with a clean stick
+    wantPointerLock();
     if (ctx.audio) ctx.audio.resume();
   }
 }
@@ -92,6 +101,7 @@ function togglePause() {
 function endGame(win, reason) {
   if (ctx.state === 'over') return;
   ctx.state = 'over';
+  releasePointerLock();      // cursor back for the end-screen buttons
   const title = $('end-title');
   title.textContent = win ? 'MISSION COMPLETE' : 'MISSION FAILED';
   title.className = win ? 'win' : 'lose';
@@ -150,33 +160,49 @@ function waveLogic(dt) {
 }
 
 /* ================= input ================= */
-function readInput() {
-  const K = ctx.keys;
-  const kp = (K.has('KeyW') || K.has('ArrowUp') ? 1 : 0) - (K.has('KeyS') || K.has('ArrowDown') ? 1 : 0);
-  const kr = (K.has('KeyD') || K.has('ArrowRight') ? 1 : 0) - (K.has('KeyA') || K.has('ArrowLeft') ? 1 : 0);
-  const ky = (K.has('KeyE') ? 1 : 0) - (K.has('KeyQ') ? 1 : 0);
-  const w = window.innerWidth, h = window.innerHeight;
-  const nx = clamp((ctx.mouse.x - w / 2) / (w * 0.32), -1, 1);
-  const ny = clamp((ctx.mouse.y - h / 2) / (h * 0.32), -1, 1);
-  const dz = v => Math.abs(v) < 0.07 ? 0 : v;
-  input.pitch = clamp(kp - dz(ny), -1, 1);
-  input.roll = clamp(kr + dz(nx), -1, 1);
-  input.yaw = ky;
-  input.ab = K.has('ShiftLeft') || K.has('ShiftRight');
-  input.brake = K.has('KeyZ');
-  input.gun = K.has('Space') || ctx.mouse.down;
-  input.lookX = dz(nx);
-  input.lookY = dz(ny);
+function readInput(dt) {
+  buildInput(inSt, ctx.keys, dt, ctx.mouse.down, input);
+  ctx.stickX = inSt.stickX;
+  ctx.stickY = inSt.stickY;
 }
 
+/* Pointer lock: hides the cursor and frees the mouse from window edges.
+   If the embed blocks it, the delta-based stick still self-centres, so
+   controls keep working (visible cursor) — never stuck deflection. */
+function wantPointerLock() {
+  const c = document.getElementById('gl');
+  if (!c || !c.requestPointerLock) return;
+  try {
+    const p = c.requestPointerLock();
+    if (p && typeof p.catch === 'function') p.catch(() => { /* fallback: windowed */ });
+  } catch { /* fallback: windowed */ }
+}
+function releasePointerLock() {
+  try {
+    if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+  } catch { /* ok */ }
+}
+let unlockAt = -1e9; // ignore the Escape keydown that accompanies an unlock
+
 function setupInput() {
+  // losing the lock (Esc / alt-tab) while playing → pause, never stuck input
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement) {
+      unlockAt = performance.now();
+      if (ctx.state === 'playing') togglePause();
+    }
+  });
+
+  const scrollKeys = ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
   window.addEventListener('keydown', e => {
-    if (e.repeat) { if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); return; }
+    if (scrollKeys.includes(e.code)) e.preventDefault(); // never scroll the page
+    if (e.repeat) return;
     ctx.keys.add(e.code);
-    if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
     if (ctx.state === 'menu' || ctx.state === 'loading') return;
     switch (e.code) {
       case 'Escape':
+        // skip the Escape that the browser consumed to exit pointer lock
+        if (performance.now() - unlockAt < 400) break;
         if (ctx.state === 'playing' || ctx.state === 'paused') togglePause();
         break;
       case 'KeyC':
@@ -210,7 +236,15 @@ function setupInput() {
     }
   });
   window.addEventListener('keyup', e => ctx.keys.delete(e.code));
-  window.addEventListener('mousemove', e => { ctx.mouse.x = e.clientX; ctx.mouse.y = e.clientY; });
+  window.addEventListener('mousemove', e => {
+    ctx.mouse.x = e.clientX; ctx.mouse.y = e.clientY;
+    // delta-based stick: works locked (movementX) and windowed (clientX delta)
+    const hasM = typeof e.movementX === 'number' && typeof e.movementY === 'number';
+    const dx = hasM ? e.movementX : (lastMX === null ? 0 : e.clientX - lastMX);
+    const dy = hasM ? e.movementY : (lastMY === null ? 0 : e.clientY - lastMY);
+    lastMX = e.clientX; lastMY = e.clientY;
+    applyMouseMovement(inSt, dx, dy);
+  });
   window.addEventListener('mousedown', e => {
     if (e.button === 0) ctx.mouse.down = true;
     if (e.button === 2 && ctx.state === 'playing') {
@@ -250,7 +284,7 @@ function setupUI() {
 
 /* ================= update modes ================= */
 function updateMenu(dt) {
-  readInput();
+  readInput(dt);
   const P = ctx.player;
   if (P.dead) P.reset(); // safety: menu jet never stays dead
   // gentle circular autopilot (altitude clears any terrain below the orbit)
@@ -292,7 +326,7 @@ const NEUTRAL = { pitch: 0, roll: 0, yaw: 0, ab: false, brake: false, gun: false
 
 function updatePlay(dt, active) {
   ctx.hitFlash = Math.max(0, ctx.hitFlash - dt * 4);
-  readInput();
+  readInput(dt);
   if (active) {
     if (input.gun) ctx.weapons.fireGun();
     ctx.player.update(dt, input, ctx.world);
