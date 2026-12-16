@@ -14,6 +14,7 @@ export const ctx = {
   feed: [],
   keys: new Set(),
   mouse: { x: 0, y: 0, down: false, rdown: false },
+  stickX: 0, stickY: 0, // virtual-stick deflection (HUD indicator)
   muted: false,
   feedMsg(text) {
     this.feed.unshift({ text, t: 0, ttl: 3.2 });

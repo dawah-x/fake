@@ -15,6 +15,7 @@
 <canvas id="gl"></canvas>
 <canvas id="hud"></canvas>
 <div id="damage-vignette"></div>
+<div id="g-vignette"></div>
 
 <!-- ====== LOADING ====== -->
 <div id="loading" class="screen">
@@ -49,8 +50,7 @@
   <div class="ctrl-panel">
     <h2>নিয়ন্ত্রণ · CONTROLS</h2>
     <div class="ctrl-grid">
-      <div><kbd>মাউস</kbd><span>ফ্লাইট স্টিক — পিচ ও রোল</span></div>
-      <div><kbd>W/S</kbd><span>নাক উপরে/নিচে (পিচ)</span></div>
+      <div><kbd>W/S</kbd><span>নাক উপরে/নিচে (পিচ) — প্রধান ফ্লাইট কন্ট্রোল</span></div>
       <div><kbd>A/D</kbd><span>বাঁ/ডান রোল</span></div>
       <div><kbd>Q/E</kbd><span>রুডার (yaw)</span></div>
       <div><kbd>Shift</kbd><span>আফ্টারবার্নার (সর্বোচ্চ গতি)</span></div>
@@ -60,9 +60,11 @@
       <div><kbd>X</kbd><span>ফ্লেয়ার — ইনকামিং মিসাইল এড়াতে</span></div>
       <div><kbd>C</kbd><span>ক্যামেরা: চেজ ↔ ককপিট</span></div>
       <div><kbd>Tab</kbd><span>টার্গেট বদল</span></div>
+      <div><kbd>G</kbd><span>ল্যান্ডিং গিয়ার — রানওয়েতে অবতরণে নিচে</span></div>
       <div><kbd>Esc</kbd><span>পজ / প্রস্থান</span></div>
     </div>
-    <p class="ctrl-tip">💡 টিপস: লক হলে সবুজ হীরক লাল হয়ে যায় — তখন মিসাইল ছাড়ুন। মাটির কাছে গেলে <b>PULL UP</b> সতর্কতা দেখবেন। শত্রু মিসাইল এলে <b>X</b> চেপে ফ্লেয়ার ছাড়ুন।</p>
+    <p class="ctrl-tip">💡 টিপস: প্লেন চালায় <b>WASD/QE</b> (ডিফল্ট)। চাইলে মাউসও ফ্লাইট স্টিক হিসেবে চালু করুন — নিচের বোতামে। লক হলে সবুজ হীরক লাল হয়ে যায় — তখন মিসাইল ছাড়ুন। মাটির কাছে গেলে <b>PULL UP</b> সতর্কতা দেখবেন। শত্রু মিসাইল এলে <b>X</b> চেপে ফ্লেয়ার ছাড়ুন।</p>
+    <button id="btn-mousefly" class="mb">🖱️ মাউস ফ্লাইট: বন্ধ</button>
     <button id="btn-ctrl-back" class="mb primary">ফিরে যান</button>
   </div>
 </section>

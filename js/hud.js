@@ -15,6 +15,7 @@ export class Hud {
   constructor() {
     this.canvas = document.getElementById('hud');
     this.g = this.canvas.getContext('2d');
+    this.peakG = 1; // G-meter peak hold
     this.resize();
   }
 
@@ -30,9 +31,22 @@ export class Hud {
     const g = this.g, W = this.w, H = this.h;
     g.clearRect(0, 0, W, H);
     const state = ctx.state;
-    if (state === 'menu' || state === 'loading') return;
+    const gVign = document.getElementById('g-vignette');
+    if (state === 'menu' || state === 'loading') {
+      if (gVign) gVign.style.opacity = '0';
+      return;
+    }
     const P = ctx.player;
     if (!P) return;
+
+    // G-load grey-out vignette (edges darken as G builds / negative G)
+    if (gVign) {
+      const n = P.gLoad;
+      let v = 0;
+      if (n > 4.2) v = Math.min(0.92, (n - 4.2) / 5.2 * 0.92);
+      else if (n < -1) v = Math.min(0.92, (-n - 1) / 3.5 * 0.92);
+      gVign.style.opacity = v.toFixed(3);
+    }
 
     const sc = clamp(Math.min(W, H) / 720, 0.62, 1.35);
     const cx = W / 2, cy = H / 2;
@@ -55,7 +69,10 @@ export class Hud {
     g.font = `600 ${Math.round(13 * sc)}px ${FONT}`;
     g.lineJoin = 'round';
 
-    /* ---------- sun glare ---------- */
+    /* ---------- speed streaks (airflow over the canopy) ---------- */
+    this.drawWindStreaks(g, W, H, sc);
+
+    /* ---------- sun glare + lens flare ---------- */
     this.drawGlare(g, sc);
 
     /* ---------- horizon ladder ---------- */
@@ -132,16 +149,64 @@ export class Hud {
     /* ---------- center gun reticle ---------- */
     this.drawReticle(g, cx, cy, sc);
 
+    /* ---------- virtual stick indicator (mouse deflection, self-centres) ---------- */
+    {
+      const sxi = ctx.stickX || 0, syi = ctx.stickY || 0;
+      if (Math.abs(sxi) + Math.abs(syi) > 0.04) {
+        const ix = cx + sxi * 46 * sc, iy = cy + syi * 46 * sc;
+        g.save();
+        g.strokeStyle = 'rgba(141,255,90,0.4)';
+        g.fillStyle = 'rgba(141,255,90,0.9)';
+        g.lineWidth = 1.3 * sc;
+        g.beginPath(); g.moveTo(cx, cy); g.lineTo(ix, iy); g.stroke();
+        g.beginPath(); g.arc(ix, iy, 4.5 * sc, 0, Math.PI * 2); g.fill();
+        g.restore();
+      }
+    }
+
     /* ---------- target boxes / lock ---------- */
     this.drawTargets(g, sc, pxPerDeg);
 
     /* ---------- heading tape (top) ---------- */
     this.drawHeadingTape(g, cx, 22 * sc, 260 * sc, heading, sc);
 
+    /* ---------- mission clock ---------- */
+    {
+      const t = Math.floor(ctx.time);
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `700 ${Math.round(12 * sc)}px ${FONT}`;
+      g.fillStyle = GREEN_D;
+      g.fillText(`T+${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`, cx, 50 * sc);
+    }
+
     /* ---------- speed tape (left) ---------- */
     this.drawTape(g, cx - 195 * sc, cy, 'SPD', kts.toFixed(0), 'KTS', -1, kts, 20, sc, P.speed > 680 ? AMBER : GREEN);
     /* ---------- altitude tape (right) ---------- */
     this.drawTape(g, cx + 195 * sc, cy, 'ALT', Math.round(altFt).toLocaleString('en-US'), 'FT', 1, altFt, 500, sc, GREEN);
+
+    /* ---------- AoA & VSI instruments ---------- */
+    this.drawAoaGauge(g, cx - 195 * sc, cy + 152 * sc, 31 * sc, sc, P);
+    this.drawVsiGauge(g, cx + 195 * sc, cy + 152 * sc, 31 * sc, sc, P);
+
+    /* ---------- wind (from world.windAt): arrow + FROM bearing ---------- */
+    if (ctx.world && ctx.world.windAt) {
+      const w = ctx.world.windAt(P.pos.x, P.pos.y, P.pos.z);
+      const wSpd = Math.hypot(w.x, w.z);
+      const toB = (Math.atan2(w.x, -w.z) * 180 / Math.PI + 360) % 360;
+      const fromB = (toB + 180) % 360;
+      const wx0 = cx - 195 * sc, wy0 = cy + 212 * sc;
+      g.save();
+      g.translate(wx0 - 40 * sc, wy0);
+      g.rotate((toB - heading) * Math.PI / 180); // relative to the nose
+      g.strokeStyle = GREEN; g.fillStyle = GREEN; g.lineWidth = 1.6 * sc;
+      g.beginPath(); g.moveTo(0, 8 * sc); g.lineTo(0, -7 * sc); g.stroke();
+      g.beginPath(); g.moveTo(-3.5 * sc, -3 * sc); g.lineTo(0, -9 * sc); g.lineTo(3.5 * sc, -3 * sc); g.closePath(); g.fill();
+      g.restore();
+      g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.font = `600 ${Math.round(10.5 * sc)}px ${FONT}`;
+      g.fillStyle = GREEN;
+      g.fillText(`WND ${String(Math.round(fromB)).padStart(3, '0')}° ${Math.round(wSpd * 1.94)}KT`, wx0 - 28 * sc, wy0);
+    }
 
     /* ---------- radar altitude small ---------- */
     g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -153,6 +218,10 @@ export class Hud {
     this.drawWarnings(g, cx, cy, sc, radarAlt, pitch, mach, P);
 
     /* ---------- bottom panels ---------- */
+    // G-meter peak hold: decays slowly, resets when the pilot relaxes
+    this.peakG = Math.max(P.gLoad, this.peakG - dt * 0.4);
+    if (P.gLoad < 1.1) this.peakG = Math.max(1, this.peakG - dt * 2.5);
+
     this.drawStatus(g, W, H, sc, mach, P);
 
     /* ---------- radar ---------- */
@@ -214,6 +283,173 @@ export class Hud {
     grd.addColorStop(1, 'rgba(255,230,180,0)');
     g.fillStyle = grd;
     g.fillRect(0, 0, this.w, this.h);
+
+    /* --- anamorphic horizontal streak --- */
+    const sw = R * 1.05;
+    const st = g.createLinearGradient(sx - sw, sy, sx + sw, sy);
+    st.addColorStop(0, 'rgba(130,180,255,0)');
+    st.addColorStop(0.5, `rgba(170,205,255,${a * 0.55})`);
+    st.addColorStop(1, 'rgba(130,180,255,0)');
+    g.fillStyle = st;
+    g.fillRect(sx - sw, sy - 1.6 * sc, sw * 2, 3.2 * sc);
+
+    /* --- lens-flare ghosts along sun → center axis --- */
+    const cx = this.w / 2, cy = this.h / 2;
+    const ghosts = [
+      [0.32, 0.052, [255, 176, 92]],
+      [0.58, 0.030, [150, 255, 176]],
+      [0.86, 0.075, [255, 122, 84]],
+      [1.22, 0.044, [140, 190, 255]],
+      [1.58, 0.095, [255, 224, 130]],
+      [1.95, 0.055, [120, 255, 220]],
+    ];
+    const minWH = Math.min(this.w, this.h);
+    for (const [t, rr, col] of ghosts) {
+      const gx = cx + (sx - cx) * (1 - t);
+      const gy = cy + (sy - cy) * (1 - t);
+      if (gx < -minWH || gx > this.w + minWH || gy < -minWH || gy > this.h + minWH) continue;
+      const rad = rr * minWH;
+      const ga = a * clamp(0.62 - t * 0.2, 0.06, 0.62);
+      const gg = g.createRadialGradient(gx, gy, 0, gx, gy, rad);
+      gg.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${ga})`);
+      gg.addColorStop(0.7, `rgba(${col[0]},${col[1]},${col[2]},${ga * 0.55})`);
+      gg.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0)`);
+      g.fillStyle = gg;
+      g.beginPath();
+      g.arc(gx, gy, rad, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+
+  /* radial airflow streaks — appear as speed builds (canopy wind effect) */
+  drawWindStreaks(g, W, H, sc) {
+    const P = ctx.player;
+    const spd = P.speed;
+    if (P.dead || spd < 230) return;
+    const strength = clamp((spd - 230) / 320, 0, 1);
+    const cx = W / 2, cy = H / 2;
+    const t = ctx.time * (0.55 + spd / 320);
+    const maxR = Math.hypot(W, H) * 0.56;
+    g.save();
+    g.lineCap = 'round';
+    for (let i = 0; i < 18; i++) {
+      const a = i * 2.39996; // golden angle → stable, even layout
+      const ph = (t * (0.42 + (i % 5) * 0.11) + i * 0.6180339) % 1;
+      const r0 = ph * maxR;
+      const len = (16 + 52 * strength) * sc * (0.55 + 0.45 * Math.sin(i * 1.7));
+      const fade = Math.sin(ph * Math.PI);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      g.globalAlpha = fade * strength * 0.6;
+      g.strokeStyle = 'rgba(232,246,255,0.9)';
+      g.lineWidth = (0.9 + strength * 0.9) * sc;
+      g.beginPath();
+      g.moveTo(cx + ca * r0, cy + sa * r0);
+      g.lineTo(cx + ca * (r0 + len), cy + sa * (r0 + len));
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  /* angle-of-attack indicator (stall awareness) */
+  drawAoaGauge(g, x, y, r, sc, P) {
+    const aoaDeg = P.aoa * 57.2958;
+    const A0 = Math.PI * 0.75, A1 = -Math.PI * 0.75; // 0° at lower-left, sweeps 240°
+    const toAng = v => A0 + (A1 - A0) * clamp(v / 20, 0, 1);
+    g.save();
+    g.translate(x, y);
+    // face
+    g.fillStyle = 'rgba(5,14,9,0.82)';
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(141,255,90,0.55)'; g.lineWidth = 1.4;
+    g.stroke();
+    // colour zones
+    const zone = (v0, v1, col, w) => {
+      g.strokeStyle = col; g.lineWidth = w;
+      g.beginPath(); g.arc(0, 0, r * 0.86, -toAng(v0), -toAng(v1), true); g.stroke();
+    };
+    zone(0, 13, 'rgba(141,255,90,0.9)', 3.4 * sc);
+    zone(13, 16, 'rgba(255,193,77,0.95)', 3.4 * sc);
+    zone(16, 20, 'rgba(255,70,70,0.95)', 3.4 * sc);
+    // ticks
+    g.strokeStyle = GREEN_D; g.lineWidth = 1.2;
+    g.font = `600 ${Math.round(8 * sc)}px ${FONT}`;
+    g.fillStyle = 'rgba(141,255,90,0.8)';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const v of [0, 5, 10, 15, 20]) {
+      const a = -toAng(v);
+      g.beginPath();
+      g.moveTo(Math.cos(a) * r * 0.7, Math.sin(a) * r * 0.7);
+      g.lineTo(Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8);
+      g.stroke();
+      g.fillText(String(v), Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55);
+    }
+    // needle
+    const na = -toAng(aoaDeg);
+    const stall = P.stalled;
+    g.strokeStyle = stall ? RED : '#eaffdf';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(-Math.cos(na) * r * 0.18, -Math.sin(na) * r * 0.18);
+    g.lineTo(Math.cos(na) * r * 0.78, Math.sin(na) * r * 0.78);
+    g.stroke();
+    g.fillStyle = stall ? RED : '#eaffdf';
+    g.beginPath(); g.arc(0, 0, 2.6 * sc, 0, Math.PI * 2); g.fill();
+    // digital
+    g.font = `700 ${Math.round(9.5 * sc)}px ${FONT}`;
+    g.fillStyle = stall ? RED : GREEN;
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillText(`AOA ${aoaDeg.toFixed(1)}°`, 0, r + 3 * sc);
+    g.restore();
+  }
+
+  /* vertical speed indicator (fpm-style, shown in m/s) */
+  drawVsiGauge(g, x, y, r, sc, P) {
+    const v = P.fm.vel.y; // climb rate, world m/s
+    const A0 = Math.PI * 0.75, A1 = -Math.PI * 0.75;
+    const toAng = val => A0 + (A1 - A0) * clamp((val + 60) / 120, 0, 1);
+    g.save();
+    g.translate(x, y);
+    g.fillStyle = 'rgba(5,14,9,0.82)';
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(141,255,90,0.55)'; g.lineWidth = 1.4;
+    g.stroke();
+    // zones: green ±20, amber 20-45, red 45+
+    const zone = (v0, v1, col, w) => {
+      g.strokeStyle = col; g.lineWidth = w;
+      g.beginPath(); g.arc(0, 0, r * 0.86, -toAng(v0), -toAng(v1), true); g.stroke();
+    };
+    zone(-20, 20, 'rgba(141,255,90,0.9)', 3.4 * sc);
+    zone(20, 45, 'rgba(255,193,77,0.95)', 3.4 * sc);
+    zone(45, 60, 'rgba(255,70,70,0.95)', 3.4 * sc);
+    zone(-60, -45, 'rgba(255,70,70,0.95)', 3.4 * sc);
+    zone(-45, -20, 'rgba(255,193,77,0.95)', 3.4 * sc);
+    // ticks
+    g.strokeStyle = GREEN_D; g.lineWidth = 1.2;
+    g.font = `600 ${Math.round(8 * sc)}px ${FONT}`;
+    g.fillStyle = 'rgba(141,255,90,0.8)';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const val of [-60, -30, 0, 30, 60]) {
+      const a = -toAng(val);
+      g.beginPath();
+      g.moveTo(Math.cos(a) * r * 0.7, Math.sin(a) * r * 0.7);
+      g.lineTo(Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8);
+      g.stroke();
+      g.fillText(String(val), Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55);
+    }
+    // needle
+    const na = -toAng(clamp(v, -60, 60));
+    g.strokeStyle = '#eaffdf'; g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(-Math.cos(na) * r * 0.18, -Math.sin(na) * r * 0.18);
+    g.lineTo(Math.cos(na) * r * 0.78, Math.sin(na) * r * 0.78);
+    g.stroke();
+    g.fillStyle = '#eaffdf';
+    g.beginPath(); g.arc(0, 0, 2.6 * sc, 0, Math.PI * 2); g.fill();
+    g.font = `700 ${Math.round(9.5 * sc)}px ${FONT}`;
+    g.fillStyle = GREEN;
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillText(`VSI ${v >= 0 ? '+' : ''}${v.toFixed(0)} m/s`, 0, r + 3 * sc);
+    g.restore();
   }
 
   drawReticle(g, cx, cy, sc) {
@@ -420,7 +656,12 @@ export class Hud {
       if (ctx.inbound) list.push(['MISSILE INBOUND — X চাপুন', RED, true]);
       else if (ctx.enemyLocking) list.push(['MSL LOCK', AMBER, true]);
       if (radarAlt < 220 && pitch < 0.12) list.push(['_PULL UP _', RED, true]);
-      if (P.speed < 72) list.push(['STALL', AMBER, true]);
+      if (P.stalled || P.speed < 72) list.push(['STALL', AMBER, true]);
+      if (P.fuelMax > 0 && P.fuel / P.fuelMax < 0.12) list.push(['FUEL LOW', AMBER, true]);
+      if (!P.gearDown && radarAlt < 300 && P.speed < 150 && P.speed > 25 &&
+          (P.throttle < 0.45 || P.fm.vel.y < -3)) {
+        list.push(['GEAR UP — গিয়ার নামান', AMBER, true]);
+      }
       if (P.speed > 680) list.push(['OVERSPEED', AMBER, false]);
       if (ctx.zoneWarn) list.push(['RETURN TO COMBAT ZONE', AMBER, false]);
       if (ctx.waveIdx >= 0 && ctx.waveIdx < TOTAL_WAVES && ctx.enemies && ctx.enemies.list.length === 0) {
@@ -468,20 +709,33 @@ export class Hud {
     g.textAlign = 'center';
     g.fillText(`HULL ${Math.max(0, Math.ceil(P.hull))}%`, x, by - 9 * sc);
 
-    // throttle / AB
-    const thr = P.dead ? 0 : (ctx.keys.has('ShiftLeft') || ctx.keys.has('ShiftRight') ? 100 : ctx.keys.has('KeyZ') ? 20 : 75);
+    // throttle / AB (real engine state from the flight model)
+    const thr = P.dead ? 0 : Math.round(P.throttle * 100);
+    const abOn = !P.dead && P.fm.ab;
     g.textAlign = 'right';
-    g.fillText(`THR ${thr}%${thr === 100 ? ' ▲AB' : ''}`, x + bw / 2 + 74 * sc, y + 4 * sc);
+    g.fillStyle = abOn ? RED : GREEN;
+    g.fillText(`THR ${thr}%${abOn ? ' ▲AB' : ''}`, x + bw / 2 + 74 * sc, y + 4 * sc);
+    // exhaust gas temperature (derived from throttle/AB — engine health cue)
+    const egt = Math.round(340 + P.throttle * 430 + (abOn ? 170 : 0));
+    g.fillStyle = egt > 880 ? AMBER : GREEN;
+    g.fillText(`EGT ${egt}°`, x + bw / 2 + 74 * sc, y + 16 * sc);
     // G & Mach
     g.textAlign = 'left';
     const gLoad = P.gLoad;
     g.fillStyle = gLoad > 8.5 ? AMBER : GREEN;
     g.fillText(`G ${gLoad.toFixed(1)}`, x - bw / 2 - 74 * sc, y + 4 * sc);
+    g.fillStyle = GREEN_D;
+    g.fillText(`PK ${this.peakG.toFixed(1)}`, x - bw / 2 - 74 * sc, y + 16 * sc);
     g.fillStyle = GREEN;
     // mach small under hull
     g.textAlign = 'center';
     g.font = `600 ${Math.round(10.5 * sc)}px ${FONT}`;
     g.fillText(`M ${mach.toFixed(2)}   ·   ${(P.speed * 3.6 / 1.852).toFixed(0)} KTS TRUE`, x, y + 16 * sc);
+
+    // fuel state (burns faster in AB; empty tanks = engine out)
+    const fuelPct = P.fuelMax > 0 ? P.fuel / P.fuelMax : 1;
+    g.fillStyle = fuelPct < 0.1 ? RED : fuelPct < 0.3 ? AMBER : GREEN;
+    g.fillText(`FUEL ${Math.round(P.fuel)} KG`, x, y + 27 * sc);
 
     // weapons panel (right)
     const wx = W - 16 * sc;
@@ -494,6 +748,21 @@ export class Hud {
     g.fillText(`MSL ${P.missiles}${lock ? ' ◆LOCK' : ''}`, wx, H - 54 * sc);
     g.fillStyle = P.flares > 0 ? GREEN : '#666';
     g.fillText(`FLR ${P.flares}`, wx, H - 34 * sc);
+    // landing-gear lamps: three greens = down & locked (nose / left / right)
+    if (P.gearVis > 0.03 || P.gearDown) {
+      const gy = H - 16 * sc;
+      g.textAlign = 'right';
+      g.font = `700 ${Math.round(9.5 * sc)}px ${FONT}`;
+      g.fillStyle = P.gearVis > 0.92 ? GREEN : AMBER;
+      g.fillText('GEAR', wx, gy - 8 * sc);
+      for (let i = 0; i < 3; i++) {
+        g.fillStyle = P.gearVis > 0.92 ? '#8dff5a' : P.gearVis > 0.05 ? '#ffc14d' : 'rgba(80,90,80,0.5)';
+        const lx = wx - (3 - i) * 14 * sc;
+        g.fillRect(lx, gy, 10 * sc, 6 * sc);
+        g.strokeStyle = 'rgba(4,10,6,0.85)'; g.lineWidth = 1;
+        g.strokeRect(lx, gy, 10 * sc, 6 * sc);
+      }
+    }
   }
 
   drawRadar(g, cx, cy, r, sc) {

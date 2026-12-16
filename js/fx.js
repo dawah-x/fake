@@ -102,13 +102,15 @@ function makePool(scene, max, additive, gravity, drag) {
 }
 
 export const fx = {
-  fire: null, smoke: null,
+  fire: null, smoke: null, debris: null,
   rings: [], ringIdx: 0,
   lights: [], lightIdx: 0,
 
   init(scene) {
     this.fire = makePool(scene, 900, true, 0, 1.6);
     this.smoke = makePool(scene, 700, false, 1.6, 0.7);
+    // wreckage chunks: dark, gravity-heavy, barely dragged
+    this.debris = makePool(scene, 260, false, -17, 0.12);
     // shockwave rings
     const ringGeo = new THREE.RingGeometry(0.78, 1, 42);
     for (let i = 0; i < 8; i++) {
@@ -178,12 +180,52 @@ export const fx = {
         1.6 + R() * 2.2, (6 + R() * 7) * scale, (28 + R() * 28) * scale, 0.5,
         0.16 + R() * 0.05, 0.15 + R() * 0.05, 0.145 + R() * 0.05);
     }
+    // wreckage debris shower
+    const nD = Math.round(11 * Math.min(scale, 2));
+    for (let i = 0; i < nD; i++) {
+      const th = R() * Math.PI * 2, ph = Math.acos(2 * R() - 1);
+      const sp = (12 + R() * 42) * scale;
+      const g = 0.10 + R() * 0.16;
+      this.debris.spawn(x, y, z,
+        Math.sin(ph) * Math.cos(th) * sp, Math.abs(Math.cos(ph)) * sp * 0.8 + 4, Math.sin(ph) * Math.sin(th) * sp,
+        1.1 + R() * 1.4, (1.5 + R() * 2.2) * scale, 0.7 * scale, 1,
+        g, g * 0.92, g * 0.85);
+    }
     this.ring(x, y, z, scale);
     this.flash(x, y, z, scale);
+    // ground interaction: dust ring (or spray over water)
+    if (ctx.world) {
+      const gh = Math.max(ctx.world.height(x, z), 0);
+      const agl = y - gh;
+      if (agl < 60 && y < 120) this.groundDust(x, gh + 1, z, scale, gh < 0.5);
+    }
     // camera shake by proximity
     if (ctx.camera) {
       const d = ctx.camera.position.distanceTo(V.set(x, y, z));
       ctx.shake = Math.min(2.4, ctx.shake + Math.max(0, 1 - d / 700) * 1.2 * Math.min(scale, 2));
+    }
+  },
+
+  // expanding dust ring when an explosion meets ground (or water spray at sea)
+  groundDust(x, y, z, scale = 1, water = false) {
+    const R = Math.random;
+    const n = Math.round(16 * Math.min(scale, 2));
+    for (let i = 0; i < n; i++) {
+      const th = (i / n) * Math.PI * 2 + R() * 0.4;
+      const sp = (13 + R() * 16) * scale;
+      if (water) {
+        // pale spray plume
+        this.smoke.spawn(x, y, z,
+          Math.cos(th) * sp * 0.5, 9 + R() * 14 * scale, Math.sin(th) * sp * 0.5,
+          1.1 + R() * 1.1, (5 + R() * 6) * scale, (24 + R() * 22) * scale, 0.6,
+          0.82, 0.87, 0.9);
+      } else {
+        // tan dust blown radially outward
+        this.smoke.spawn(x + Math.cos(th) * 4, y + 1, z + Math.sin(th) * 4,
+          Math.cos(th) * sp, 2.5 + R() * 6 * scale, Math.sin(th) * sp,
+          1.5 + R() * 1.6, (7 + R() * 8) * scale, (34 + R() * 34) * scale, 0.52,
+          0.50 + R() * 0.08, 0.45 + R() * 0.07, 0.38 + R() * 0.06);
+      }
     }
   },
 
@@ -218,6 +260,7 @@ export const fx = {
     }
     this.fire.update(dt, uScale);
     this.smoke.update(dt, uScale);
+    this.debris.update(dt, uScale);
     // rings
     for (const r of this.rings) {
       if (r.life <= 0) continue;
@@ -238,9 +281,10 @@ export const fx = {
 
   clear() {
     if (!this.fire) return;
-    this.fire.n = 0; this.smoke.n = 0;
+    this.fire.n = 0; this.smoke.n = 0; this.debris.n = 0;
     this.fire.geo.setDrawRange(0, 0);
     this.smoke.geo.setDrawRange(0, 0);
+    this.debris.geo.setDrawRange(0, 0);
     for (const r of this.rings) { r.life = 0; r.mesh.visible = false; }
     for (const L of this.lights) { L.visible = false; L.intensity = 0; }
   },

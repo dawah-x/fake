@@ -107,6 +107,8 @@ export class Weapons {
     d.y += (Math.random() - 0.5) * 0.007;
     d.z += (Math.random() - 0.5) * 0.007;
     d.normalize();
+    // muzzle flash at the gun port
+    fx.flash(o.x, o.y, o.z, 0.13);
     this.bullets.push({
       x: o.x, y: o.y, z: o.z,
       vx: d.x * 860 + P.fwd.x * P.speed * 0.55,
@@ -133,7 +135,7 @@ export class Weapons {
       vx: d.x * 850, vy: d.y * 850, vz: d.z * 850,
       life: 1.6, dmg: 3, fp: false, col: [1, 0.3, 0.15],
     });
-    if (ctx.audio) ctx.audio.gun(true);
+    if (ctx.audio) ctx.audio.gun(true, e.pos.x, e.pos.y, e.pos.z);
   }
 
   /* ---------- missiles ---------- */
@@ -172,7 +174,7 @@ export class Weapons {
     const o = tmpV.copy(e.pos).addScaledVector(e.fwd, 1).addScaledVector(e.right, 3.5 * (e.mslSide = -(e.mslSide || 1)));
     const d = tmpV2.copy(e.fwd);
     this.spawnMissile(false, o, d, 140 + e.speed * 0.6, 'player');
-    if (ctx.audio && ctx.camera.position.distanceTo(e.pos) < 6000) ctx.audio.missile(true);
+    if (ctx.audio && ctx.camera.position.distanceTo(e.pos) < 6000) ctx.audio.missile(true, e.pos.x, e.pos.y, e.pos.z);
   }
 
   deployFlares() {
@@ -294,6 +296,7 @@ export class Weapons {
         for (const e of enemies.list) {
           if (e.dead) continue;
           if (segSphere(px, py, pz, b.x, b.y, b.z, e.pos.x, e.pos.y, e.pos.z, 7.5)) {
+            e.lastHit = 'cannon';
             e.damage(b.dmg, b.x, b.y, b.z);
             ctx.hits++; ctx.hitFlash = 1;
             if (ctx.audio) ctx.audio.hitmark();
@@ -391,7 +394,7 @@ export class Weapons {
       for (const e of ctx.enemies.list) {
         if (e.dead) continue;
         const d = Math.hypot(e.pos.x - x, e.pos.y - y, e.pos.z - z);
-        if (d < 70) { e.damage(60 * (1 - d / 90), x, y, z); ctx.hitFlash = 1; }
+        if (d < 70) { e.lastHit = 'missile'; e.damage(60 * (1 - d / 90), x, y, z); ctx.hitFlash = 1; }
       }
     } else if (!ctx.player.dead && !m.decoyed) {
       const P = ctx.player;
